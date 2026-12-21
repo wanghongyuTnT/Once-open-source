@@ -1,0 +1,189 @@
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from once.adapters.claude.hook import observe as claude_observe
+from once.adapters.codex.hook import observe as codex_observe
+from once.procedures.workflows import WorkflowService
+from once.store import EventStore
+from once.store.maintenance import MaintenanceService
+
+
+class WorkflowTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name).resolve()
+        self.work = root / "work"
+        self.work.mkdir()
+        (self.work / "source.py").write_text("value = 1\n")
+        self.data = root / "data"
+        self.store = EventStore(self.data)
+        self.store.authorize_project("demo", self.work, mode="evidence", daily=True)
+        self.service = WorkflowService(self.store)
+        self.number = 0
+
+    def hook(self, name, *, prompt=None, command=None, response=None, host="codex", session="a", turn="one",
+             tool="Bash"):
+        self.number += 1
+        payload = {"session_id": session, "hook_event_name": name, "cwd": str(self.work)}
+        if host == "codex":
+            payload["turn_id"] = turn
+        if prompt is not None:
+            payload["prompt"] = prompt
+        if name.startswith("PostTool"):
+            payload.update(tool_name=tool, tool_use_id=f"call-{self.number}",
+                           tool_input={"command": command}, tool_response=response)
+        observer = codex_observe if host == "codex" else claude_observe
+        return observer(io.BytesIO(json.dumps(payload).encode()), self.data, self.work)
+
+    def observe(self, *, host="codex", session="a", prompt="Fix validation handling", turn="one"):
+        opts = {"host": host, "session": session, "turn": turn}
+        request = self.hook("UserPromptSubmit", prompt=prompt, **opts)
+        self.assertIn("Once workflow context", request["hook_context"])
+        first = self.hook("PostToolUse", command="cat source.py", response="PRIVATE_OUTPUT", **opts)
+        second = self.hook("PostToolUse", command="python3 -c 'print(1)'", response="", **opts)
+        check_response = "Ran 2 tests in 0.001s\nOK" if host == "codex" else {
+            "stdout": "", "stderr": "", "interrupted": False, "isImage": False}
+        last = self.hook("PostToolUse", command="python3 -m unittest discover -s tests -q",
+                         response=check_response, **opts)
+        draft = {"topics": ["validation", "参数校验"], "preconditions": ["existing_tests"],
+                 "steps": [{"action": "inspect", "resource": "source", "anchor": "source.py", "event_id": first["event_id"]},
+                           {"action": "edit", "resource": "source", "anchor": "source.py", "event_id": second["event_id"]},
+                           {"action": "verify", "resource": "tests", "event_id": last["event_id"]}]}
+        return request["event_id"], draft, opts
+
+    def submit(self, request, draft):
+        return self.service.submit(workspace=self.work, request_id=request, proposal=draft)
+
+    def recall(self, query):
+        return self.service.recall(workspace=self.work, query=query)
+
+    def test_staged_multistep_candidate_finalizes_only_on_stop_and_recalls(self):
+        request, draft, opts = self.observe()
+        evidence = self.service.evidence(workspace=self.work, request_id=request)
+        self.assertEqual(evidence["state"], "observed")
+        self.assertEqual(len(evidence["observations"]), 3)
+        self.assertEqual(self.submit(request, draft)["state"], "staged")
+        self.assertEqual(self.recall("Fix validation again")["state"], "no_match")
+        self.hook("Stop", **opts)
+        result = self.recall("修复参数校验")
+        self.assertEqual(result["state"], "matched")
+        self.assertEqual(result["workflows"][0]["steps"][-1]["argv"], ["python3", "-m", "unittest", "discover", "-s", "tests", "-q"])
+        self.assertEqual(result["workflows"][0]["source"], "host_summary")
+        response = self.hook("UserPromptSubmit", host="claude-code", session="b", prompt="修复参数校验")
+        self.assertIn("Once workflow context", response["hook_context"])
+        self.assertIn("source.py", response["hook_context"])
+        self.assertNotIn(b"PRIVATE_OUTPUT", self.store.database.path.read_bytes())
+
+    def test_rejects_invalid_references_paths_and_unverified_check(self):
+        request, draft, opts = self.observe()
+        forged = json.loads(json.dumps(draft))
+        forged["steps"][0]["event_id"] = "1" * 64
+        self.assertIn("error", self.submit(request, forged))
+        forged = json.loads(json.dumps(draft))
+        forged["steps"][1]["anchor"] = "../outside.py"
+        self.assertIn("error", self.submit(request, forged))
+        forged = json.loads(json.dumps(draft))
+        forged["steps"][-1]["event_id"] = draft["steps"][1]["event_id"]
+        self.assertIn("error", self.submit(request, forged))
+        self.hook("Stop", **opts)
+        self.assertEqual(self.recall("fix validation")["state"], "no_match")
+
+    def test_failure_after_submission_prevents_publication(self):
+        request, draft, opts = self.observe(host="claude-code")
+        self.assertEqual(self.submit(request, draft)["state"], "staged")
+        self.hook("PostToolUseFailure", command="python3 -m unittest discover -s tests -q", **opts)
+        self.hook("Stop", **opts)
+        self.assertEqual(self.recall("fix validation")["state"], "no_match")
+
+    def test_correction_requires_explicit_user_request_and_revision(self):
+        request, draft, opts = self.observe()
+        self.assertEqual(self.submit(request, draft)["state"], "staged")
+        self.hook("Stop", **opts)
+        before = self.recall("fix validation")["workflows"][0]
+        request, newer, opts = self.observe(session="b", prompt="Fix validation again")
+        newer["replaces"] = {"workflow_id": before["workflow_id"], "revision": before["revision"]}
+        self.assertIn("error", self.submit(request, newer))
+        self.hook("Stop", **opts)
+        request, newer, opts = self.observe(host="claude-code", session="c",
+            prompt="Correct the remembered workflow for validation: fix validation using tests first")
+        newer["replaces"] = {"workflow_id": before["workflow_id"], "revision": before["revision"]}
+        newer["preconditions"] = ["existing_tests", "review_current_changes"]
+        self.assertEqual(self.submit(request, newer)["state"], "staged")
+        self.hook("Stop", **opts)
+        after = self.recall("fix validation")["workflows"][0]
+        self.assertEqual(after["revision"], before["revision"] + 1)
+        self.assertEqual(after["source_host"], "claude-code")
+        self.assertEqual(after["supersedes"], before["checkpoint_ref"])
+
+    def test_wrong_turn_pause_scope_and_forget(self):
+        request, draft, opts = self.observe()
+        self.assertEqual(self.submit(request, draft)["state"], "staged")
+        self.hook("Stop", turn="wrong")
+        self.assertEqual(self.recall("fix validation")["state"], "no_match")
+        request, draft, opts = self.observe(session="b")
+        self.assertEqual(self.submit(request, draft)["state"], "staged")
+        self.hook("Stop", **opts)
+        self.assertEqual(self.recall("do not fix validation")["state"], "no_match")
+        self.assertEqual(self.recall("explain validation")["state"], "no_match")
+        other = self.work.parent / "other"
+        other.mkdir()
+        self.store.authorize_project("other", other, mode="evidence", daily=True)
+        self.assertEqual(self.service.recall(workspace=other, query="fix validation")["state"], "no_match")
+        self.store.pause_project("demo")
+        self.assertIn("error", self.recall("fix validation"))
+        maintenance = MaintenanceService(self.store)
+        preview = maintenance.preview_forget(project_id="demo", workspace=self.work)
+        result = maintenance.forget(project_id="demo", workspace=self.work, ticket=preview["ticket"])
+        self.assertTrue(all(value == 0 for value in result["remaining"].values()))
+
+    def test_same_steps_refresh_after_configuration_change_and_pause_is_preserved(self):
+        request, draft, opts = self.observe()
+        self.assertEqual(self.submit(request, draft)["state"], "staged")
+        self.hook("Stop", **opts)
+        previous = self.recall("fix validation")["workflows"][0]
+        (self.work / "pyproject.toml").write_text("[tool.pytest.ini_options]\n")
+        self.assertEqual(self.recall("fix validation")["state"], "no_match")
+        request, draft, opts = self.observe(host="claude-code", session="b")
+        self.assertEqual(self.submit(request, draft)["state"], "staged")
+        self.hook("Stop", **opts)
+        item = self.recall("fix validation")["workflows"][0]
+        self.assertEqual(item["workflow_id"], previous["workflow_id"])
+        self.assertEqual(item["revision"], 2)
+        self.assertEqual(self.service.set_enabled(workspace=self.work, workflow_id=item["workflow_id"], enabled=False,
+                         revision=2)["state"], "paused")
+        request, draft, opts = self.observe(session="c")
+        self.assertEqual(self.submit(request, draft)["state"], "staged")
+        self.hook("Stop", **opts)
+        paused = self.service.list(workspace=self.work)["workflows"][0]
+        self.assertEqual(paused["state"], "paused")
+        self.assertEqual(self.recall("fix validation")["state"], "no_match")
+        self.assertEqual(self.service.set_enabled(workspace=self.work, workflow_id=item["workflow_id"], enabled=True,
+                         revision=paused["revision"])["state"], "ready")
+
+    def test_wrong_native_tool_turn_and_disable_discard_pending_candidate(self):
+        request, draft, opts = self.observe()
+        self.hook("PostToolUse", turn="other", command="python3 -c 'print(1)'")
+        self.assertIn("error", self.submit(request, draft))
+        self.hook("Stop", **opts)
+        request, draft, opts = self.observe(session="b")
+        self.assertEqual(self.submit(request, draft)["state"], "staged")
+        self.store.disable_daily("demo", self.work)
+        self.store.authorize_project("demo", self.work, mode="evidence", daily=True)
+        self.hook("Stop", **opts)
+        self.assertEqual(self.recall("fix validation")["state"], "no_match")
+
+    def test_anchor_disappearance_and_unverified_codex_check_are_fail_closed(self):
+        request, draft, opts = self.observe()
+        self.assertEqual(self.submit(request, draft)["state"], "staged")
+        self.hook("Stop", **opts)
+        (self.work / "source.py").unlink()
+        self.assertEqual(self.recall("fix validation")["state"], "no_match")
+        (self.work / "source.py").write_text("value = 1\n")
+        request, draft, opts = self.observe(session="b")
+        unknown = self.hook("PostToolUse", command="npm test", response="finished", **opts)
+        draft["steps"][-1]["event_id"] = unknown["event_id"]
+        self.assertIn("error", self.submit(request, draft))

@@ -11,9 +11,10 @@ Once 是一款面向日常编码 Agent 的本地插件。它在已授权的项�
 - Versioned capabilities, independent validation, explicit activation and controlled execution.
 - Cross-host discovery and reuse during ordinary conversations.
 - Advisory memories for supported test, lint, type-check and build commands.
+- Host-assisted multi-step development workflow learning, recall, and explicit correction.
 - Local task scheduling, build diagnosis and bug reproduction assistance.
 
-当前 0.5.0 是实验性版本，自动学习及受控写入的端到端示例覆盖项目根目录 `flags.json` 中单键布尔实验新增。日常工程检查经验支持固定命令目录及相关中英文请求的自动召回。
+当前 0.6.0 是实验性版本，自动学习及受控写入的端到端示例覆盖项目根目录 `flags.json` 中单键布尔实验新增。日常工程检查经验支持固定命令目录及相关中英文请求的自动召回。通用多步经验支持修复、实现、重构及代码变更等开发意图，使用宿主归纳与实际成功检查形成项目内建议。
 
 ## Quick start
 
@@ -23,11 +24,11 @@ Requires Python 3.11+ and a compatible local Codex or Claude Code CLI. The core 
 git clone https://github.com/wanghongyuTnT/Once-open-source.git
 cd Once-open-source
 
-python3 -m once build-daily-bundle ./dist/once-daily-0.5.0 \
+python3 -m once build-daily-bundle ./dist/once-daily-0.6.0 \
   --shared-data-dir "$HOME/.local/share/once/data"
 ```
 
-Follow [the installation guide](docs/installation.md) and the generated `dist/once-daily-0.5.0/INSTALL.md` to install the native plugin for your host.
+Follow [the installation guide](docs/installation.md) and the generated `dist/once-daily-0.6.0/INSTALL.md` to install the native plugin for your host.
 
 在项目中通过普通对话明确启用 Once，例如：
 
@@ -45,6 +46,19 @@ python3 -m once --data-dir "$HOME/.local/share/once/data" recall "运行项目�
 ```
 
 Read [CLI usage](docs/usage.md) for supported behavior and controls. The integration probe has verified both directions on Codex CLI 0.179.0 and Claude Code 2.1.226 with actual synthetic commands and local fixture model replies.
+
+## Learn repeatable development workflows
+
+For an eligible everyday coding request, Once provides the native host with a short workflow context. After the coding task and a supported successful check, the host can invoke the bundled `once-workflows` Skill to summarize observed steps using `workflow-evidence` and `workflow-submit`. A normal turn checkpoint validates the source links and publishes the advisory memory. Relevant later requests can receive the workflow in either host.
+
+```bash
+python3 -m once --data-dir "$HOME/.local/share/once/data" workflows --workspace "$PWD"
+python3 -m once --data-dir "$HOME/.local/share/once/data" workflow-recall "修复参数校验" --workspace "$PWD"
+```
+
+The host summarizes inspection and edit steps and selected preconditions. The check retains its observed outcome provenance. The original agent verifies the task and follows its normal permissions. Explicit user corrections can update the same topic with evidence from a new successful task.
+
+The native integration probe verifies three distinct synthetic coding tasks, two-host recall, and use of a corrected workflow. It uses local fixture model replies with actual project file changes and checks. See [usage](docs/usage.md) for the full CLI and limitations.
 
 ## Try the project
 

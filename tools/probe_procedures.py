@@ -21,7 +21,7 @@ def packet(request):
     for value in strings(request):
         if MARKER in value and "Data: " in value:
             try:
-                return json.JSONDecoder().raw_decode(value.split("Data: ", 1)[1])[0]
+                return json.JSONDecoder().raw_decode(value.split(MARKER, 1)[1].split("Data: ", 1)[1])[0]
             except ValueError:
                 pass
     return None

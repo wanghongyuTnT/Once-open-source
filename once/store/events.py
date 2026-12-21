@@ -112,6 +112,7 @@ class EventStore:
                                        (mode, project_id))
                     connection.execute("DELETE FROM daily_turns WHERE project_id = ?", (project_id,))
                     connection.execute("DELETE FROM procedure_observations WHERE project_id = ?", (project_id,))
+                    connection.execute("DELETE FROM workflow_turns WHERE project_id = ?", (project_id,))
                     if current.mode != mode:
                         connection.execute("DELETE FROM daily_projects WHERE project_id = ?", (project_id,))
                 if daily:
@@ -195,8 +196,10 @@ class EventStore:
                                    (mode, int(paused), project_id))
                 connection.execute("DELETE FROM daily_turns WHERE project_id = ?", (project_id,))
                 connection.execute("DELETE FROM procedure_observations WHERE project_id = ?", (project_id,))
+                connection.execute("DELETE FROM workflow_turns WHERE project_id = ?", (project_id,))
             if revoke:
                 connection.execute("DELETE FROM daily_projects WHERE project_id = ?", (project_id,))
+                connection.execute("UPDATE workflows SET state = 'paused', revision = revision + 1 WHERE project_id = ? AND state != 'paused'", (project_id,))
                 connection.execute("UPDATE procedures SET state = 'paused', revision = revision + 1 WHERE project_id = ? AND state != 'paused'",
                                    (project_id,))
                 connection.execute("""UPDATE capabilities SET state = 'paused', revision = revision + 1

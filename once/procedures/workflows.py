@@ -1,0 +1,442 @@
+"""Host-summarized, evidence-bound development workflows; advisory only."""
+
+from datetime import timedelta
+import json
+from pathlib import Path
+import re
+import unicodedata
+
+from once.domain.events import valid_reference
+from once.procedures.commands import BY_CODE
+from once.procedures.service import _fingerprint
+from once.store.database import StoreUnavailable
+from once.store.events import workspace_policy
+from once.store.evidence import timestamp, utc_time
+from once.store.queue import EventQueue
+from once.store.scheduled import reference
+
+
+TURN_TTL = timedelta(hours=2)
+MEMORY_TTL = timedelta(days=30)
+MAX_TURNS = 16
+MAX_OBSERVATIONS = 128
+MAX_WORKFLOWS = 64
+SUCCESS = ("host_success", "reported_success")
+ACTIONS = {"inspect": ("shell", "read"), "edit": ("shell", "patch"),
+           "verify": ("shell",)}
+RESOURCES = ("source", "tests", "configuration", "documentation", "dependencies", "project")
+PRECONDITIONS = ("existing_tests", "review_current_changes", "confirm_requirements",
+                 "preserve_public_interfaces", "check_dependency_versions", "review_configuration")
+_INTENTS = (
+    ("bugfix", r"\b(?:fix|repair|debug|resolve|correct)\b|修复|排查|纠正|解决"),
+    ("refactor", r"\b(?:refactor|restructure|simplify)\b|重构|整理代码|简化"),
+    ("feature", r"\b(?:add|implement|create|extend|support)\b|新增|实现|添加|扩展|支持"),
+    ("change", r"\b(?:update|modify|change|migrate|upgrade)\b|修改|更新|迁移|升级"),
+)
+_NEGATIVE = re.compile(r"\b(?:do not|don't|don’t|never|skip|without)\b|不要|禁止|别执行|不用|无需")
+_CORRECTION = re.compile(r"\b(?:correct|revise|update) (?:the )?(?:remembered|saved) workflow\b|纠正(?:已记住的?|已有|保存的?)?(?:经验|流程)|修正(?:经验|流程)")
+_TOPIC = re.compile(r"[a-z][a-z0-9-]{1,23}|[\u3400-\u9fff]{2,12}")
+_GENERIC = {"fix", "code", "task", "project", "test", "tests", "feature", "change", "update", "source",
+            "修复", "代码", "项目", "测试", "修改", "开发", "功能"}
+_SENSITIVE = re.compile(r"secret|token|password|credential|private[-_]?key|api[-_]?key|github[-_]?pat", re.I)
+_SEGMENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}")
+
+
+def classify(query):
+    if type(query) is not str or not 0 < len(query) <= 2048:
+        return None, False, ""
+    normalized = unicodedata.normalize("NFKC", query).casefold()
+    if _NEGATIVE.search(normalized):
+        return None, False, ""
+    correction = bool(_CORRECTION.search(normalized))
+    for intent, pattern in _INTENTS:
+        if re.search(pattern, normalized):
+            return intent, correction, normalized
+    return None, correction, normalized
+
+
+def _topic_matches(topic, query):
+    if topic.isascii():
+        return re.search(r"(?<![a-z0-9])" + re.escape(topic) + r"(?![a-z0-9])", query) is not None
+    return topic in query
+
+
+def _safe_anchor(scope, anchor):
+    if type(anchor) is not str or not 0 < len(anchor) <= 160 or _SENSITIVE.search(anchor):
+        return False
+    pieces = anchor.split("/")
+    if any(not _SEGMENT.fullmatch(part) or part in ("node_modules", "vendor", "dist") for part in pieces):
+        return False
+    try:
+        path = Path(scope) / anchor
+        return path.resolve(strict=True) == path and path.is_file()
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _eligible_policy(connection, workspace):
+    policy = workspace_policy(connection, workspace)
+    if (policy is None or not policy.can_learn or Path(workspace).resolve() != Path(policy.scope)
+            or connection.execute("SELECT 1 FROM daily_projects WHERE project_id = ?", (policy.project_id,)).fetchone() is None):
+        return None
+    return policy
+
+
+def _turn(connection, project, session):
+    return connection.execute("SELECT * FROM workflow_turns WHERE project_id = ? AND session_ref = ?",
+                              (project, session)).fetchone()
+
+
+def _event_rows(connection, watch):
+    return list(connection.execute("""SELECT o.*, e.sequence, p.step_id, p.outcome, p.fingerprint
+        FROM workflow_observations o JOIN events e ON e.project_id = o.project_id AND e.event_id = o.event_id
+        LEFT JOIN procedure_observations p ON p.project_id = o.project_id AND p.event_id = o.event_id
+        WHERE o.project_id = ? AND o.request_id = ? AND e.source = 'live'
+        ORDER BY e.sequence""", (watch["project_id"], watch["request_id"])))
+
+
+def _shape(document):
+    return (document["intent"], document["topics"], document["preconditions"],
+            [{name: value for name, value in step.items() if name not in ("event_id", "result")}
+             for step in document["steps"]])
+
+
+def _view(row):
+    document = json.loads(row["proposal_json"])
+    return {"workflow_id": row["workflow_id"], "intent": document["intent"], "topics": document["topics"],
+            "preconditions": document["preconditions"], "steps": document["steps"], "source": "host_summary",
+            "source_host": row["source_host"], "request_id": row["request_id"], "checkpoint_ref": row["checkpoint_ref"],
+            "supersedes": row["supersedes"], "revision": row["revision"], "state": row["state"],
+            "last_seen": row["last_seen"]}
+
+
+def _available(connection, policy, row, fingerprint, now):
+    if row["fingerprint"] != fingerprint or row["last_seen"] < timestamp(now - MEMORY_TTL):
+        return False
+    item = _view(row)
+    refs = [item["request_id"], item["checkpoint_ref"]] + [step["event_id"] for step in item["steps"]]
+    return (all(valid_reference(ref) and connection.execute(
+        "SELECT 1 FROM events WHERE project_id = ? AND event_id = ? AND source = 'live'",
+        (policy.project_id, ref)).fetchone() is not None for ref in refs)
+        and all("anchor" not in step or _safe_anchor(policy.scope, step["anchor"]) for step in item["steps"]))
+
+
+class WorkflowService:
+    def __init__(self, store):
+        self.store = store
+        self.queue = EventQueue(store)
+
+    def prompt(self, connection, policy, key, event, turn_ref, query, workspace, now):
+        if Path(workspace).resolve() != Path(policy.scope):
+            return None
+        project, session = policy.project_id, event["session_ref"]
+        existing = _turn(connection, project, session)
+        if existing is not None and existing["request_id"] == event["event_id"]:
+            return None
+        connection.execute("DELETE FROM workflow_turns WHERE project_id = ? AND (session_ref = ? OR started_at < ?)",
+                           (project, session, timestamp(now - TURN_TTL)))
+        intent, correction, normalized = classify(query)
+        if intent is None or (event["host"] == "codex" and turn_ref is None):
+            return None
+        count = connection.execute("SELECT count(*) FROM workflow_turns WHERE project_id = ?", (project,)).fetchone()[0]
+        if count >= MAX_TURNS:
+            return None
+        connection.execute("""INSERT INTO workflow_turns VALUES (?,?,?,?,?,?,?,?,NULL,NULL)""",
+                           (project, event["event_id"], session, turn_ref, policy.consent_version, intent,
+                            int(correction), timestamp(now)))
+        matches = self.recall_in_transaction(connection, policy, key, normalized, now)["workflows"]
+        packet = {"request_id": event["event_id"], "intent": intent, "correction": correction,
+                  "workflows": matches[:1]}
+        return ("Once workflow context. Continue the normal user task. If this is a repeatable development task "
+                "with an observed successful check, use once:once-workflows near completion to summarize the "
+                "observed steps and conditions. Use the request ID below, query workflow-evidence, and submit only "
+                "a compact candidate grounded in those returned observations. If a relevant advisory workflow is "
+                "included, review its applicability; execute only under normal host permissions. An explicit "
+                "correction can replace a matching workflow after a new successful check. Data: "
+                + json.dumps(packet, ensure_ascii=False, separators=(",", ":")))
+
+    def observe(self, connection, policy, key, event, turn_ref, payload, workspace, now):
+        watch = _turn(connection, policy.project_id, event["session_ref"])
+        if watch is None:
+            return
+        if (watch["turn_ref"] != turn_ref or watch["consent_version"] != policy.consent_version
+                or watch["started_at"] < timestamp(now - TURN_TTL)):
+            return
+        tool_id, tool_input = payload.get("tool_use_id"), payload.get("tool_input")
+        if (Path(workspace).resolve() != Path(policy.scope) or type(tool_id) is not str
+                or not 0 < len(tool_id) <= 256 or type(tool_input) is not dict
+                or any(field in tool_input and tool_input[field] not in (None, False, str(workspace))
+                       for field in ("workdir", "cwd", "run_in_background"))):
+            connection.execute("DELETE FROM workflow_turns WHERE project_id = ? AND request_id = ?",
+                               (policy.project_id, watch["request_id"]))
+            return
+        count = connection.execute("SELECT count(*) FROM workflow_observations WHERE project_id = ? AND request_id = ?",
+                                   (policy.project_id, watch["request_id"])).fetchone()[0]
+        if count >= MAX_OBSERVATIONS:
+            connection.execute("DELETE FROM workflow_turns WHERE project_id = ? AND request_id = ?",
+                               (policy.project_id, watch["request_id"]))
+            return
+        for field in ("file_path", "notebook_path"):
+            if field in tool_input:
+                try:
+                    target = Path(tool_input[field])
+                    target = target if target.is_absolute() else Path(policy.scope) / target
+                    if not target.resolve().is_relative_to(Path(policy.scope)):
+                        raise ValueError("outside_project")
+                except (TypeError, OSError, ValueError, RuntimeError):
+                    connection.execute("DELETE FROM workflow_turns WHERE project_id = ? AND request_id = ?",
+                                       (policy.project_id, watch["request_id"]))
+                    return
+        tool = event["tool"]
+        if payload.get("tool_name") in ("Read", "Glob", "Grep"):
+            tool = "read"
+        tool_ref = reference(key, "once-workflow-tool-v1", event["session_ref"], turn_ref, tool_id)
+        connection.execute("INSERT INTO workflow_observations VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+                           (policy.project_id, watch["request_id"], event["event_id"], tool_ref, tool,
+                            int(payload["hook_event_name"] == "PostToolUseFailure")))
+
+    def _open(self, connection, policy, request_id, now):
+        if not valid_reference(request_id):
+            return None
+        watch = connection.execute("SELECT * FROM workflow_turns WHERE project_id = ? AND request_id = ?",
+                                   (policy.project_id, request_id)).fetchone()
+        if (watch is None or watch["consent_version"] != policy.consent_version
+                or watch["started_at"] < timestamp(now - TURN_TTL)):
+            return None
+        self.queue.drain_project_in_transaction(connection, policy.project_id)
+        if self.queue._pending_count(connection, policy.project_id) or not self._complete_source(connection, policy, watch):
+            return None
+        return watch
+
+    def _complete_source(self, connection, policy, watch, *, checkpoint=None):
+        start = connection.execute("SELECT sequence FROM events WHERE project_id = ? AND event_id = ? AND source = 'live'",
+                                   (policy.project_id, watch["request_id"])).fetchone()
+        if start is None or checkpoint is not None and start["sequence"] >= checkpoint:
+            return False
+        # Every live tool event in this session must have a turn-bound observation.
+        # Missing hooks, duplicate native delivery, or out-of-order events prevent publication.
+        intervening = list(connection.execute("""SELECT event_id, kind, sequence FROM events WHERE project_id = ?
+                      AND session_ref = ? AND sequence > ? ORDER BY sequence LIMIT ?""",
+                      (policy.project_id, watch["session_ref"], start["sequence"], MAX_OBSERVATIONS + 2)))
+        if checkpoint is not None:
+            if not intervening or intervening[-1]["sequence"] != checkpoint or intervening[-1]["kind"] != "checkpoint":
+                return False
+            intervening.pop()
+        rows = _event_rows(connection, watch)
+        return (all(row["kind"] == "tool_finished" for row in intervening)
+                and [row["event_id"] for row in intervening] == [row["event_id"] for row in rows]
+                and not connection.execute("SELECT 1 FROM capture_gaps WHERE project_id = ? AND session_ref = ?",
+                                           (policy.project_id, watch["session_ref"])).fetchone()
+                and not self.queue.unattributed_losses(policy.project_id, key_ref=policy.key_ref))
+
+    def evidence(self, *, workspace, request_id, now=None):
+        try:
+            with self.store.database.transaction(write=True) as connection:
+                policy = _eligible_policy(connection, workspace)
+                if policy is None:
+                    return {"error": "not_authorized"}
+                watch = self._open(connection, policy, request_id, utc_time(now))
+                if watch is None:
+                    return {"error": "unavailable_request"}
+                rows = _event_rows(connection, watch)
+                return {"state": "observed", "request_id": request_id, "intent": watch["intent"],
+                        "correction": bool(watch["correction"]),
+                        "observations": [{"event_id": row["event_id"], "tool": row["tool_kind"],
+                                          "failed": bool(row["failed"])}
+                                         | ({"check": BY_CODE[row["step_id"]][1], "result": row["outcome"],
+                                             "argv": list(BY_CODE[row["step_id"]][0])}
+                                            if row["step_id"] in BY_CODE else {}) for row in rows]}
+        except (StoreUnavailable, OSError, ValueError):
+            return {"error": "unavailable"}
+
+    def _normalize(self, connection, policy, key, watch, proposal):
+        if type(proposal) is not dict or not {"topics", "preconditions", "steps"} <= set(proposal) <= {
+                "topics", "preconditions", "steps", "replaces"}:
+            raise ValueError("invalid_proposal")
+        topics, conditions, steps = (proposal[name] for name in ("topics", "preconditions", "steps"))
+        if (type(topics) is not list or not 1 <= len(topics) <= 4
+                or any(type(word) is not str or not _TOPIC.fullmatch(word) or word in _GENERIC
+                       or _SENSITIVE.search(word) for word in topics)
+                or len(set(topics)) != len(topics) or type(conditions) is not list or not 1 <= len(conditions) <= 4
+                or any(type(condition) is not str or condition not in PRECONDITIONS for condition in conditions)
+                or len(set(conditions)) != len(conditions) or type(steps) is not list or not 2 <= len(steps) <= 6):
+            raise ValueError("invalid_proposal")
+        rows = {row["event_id"]: row for row in _event_rows(connection, watch)}
+        fingerprint = _fingerprint(policy, key)
+        normalized, previous = [], 0
+        for step in steps:
+            if (type(step) is not dict or not {"action", "resource", "event_id"} <= set(step) <= {
+                    "action", "resource", "event_id", "anchor"}
+                    or type(step["action"]) is not str or step["action"] not in ACTIONS
+                    or type(step["resource"]) is not str or step["resource"] not in RESOURCES
+                    or not valid_reference(step["event_id"])):
+                raise ValueError("invalid_step")
+            row = rows.get(step["event_id"])
+            if (row is None or row["failed"] or row["sequence"] <= previous
+                    or row["tool_kind"] not in ACTIONS[step["action"]]):
+                raise ValueError("unobserved_step")
+            previous = row["sequence"]
+            item = dict(step)
+            if "anchor" in item and not _safe_anchor(policy.scope, item["anchor"]):
+                raise ValueError("invalid_anchor")
+            if step["action"] == "verify":
+                if row["step_id"] not in BY_CODE or row["outcome"] not in SUCCESS or row["fingerprint"] != fingerprint:
+                    raise ValueError("unverified_check")
+                item |= {"argv": list(BY_CODE[row["step_id"]][0]), "result": row["outcome"]}
+            elif row["step_id"] in BY_CODE:
+                raise ValueError("check_used_as_edit")
+            normalized.append(item)
+        if normalized[-1]["action"] != "verify" or not any(step["action"] == "edit" for step in normalized):
+            raise ValueError("missing_edit_or_check")
+        if any(row["sequence"] > previous and (row["tool_kind"] == "patch" or row["failed"]
+                or row["step_id"] in BY_CODE and row["outcome"] not in SUCCESS) for row in rows.values()):
+            raise ValueError("later_unverified_action")
+
+        intent = watch["intent"]
+        replacement = proposal.get("replaces")
+        if replacement is not None:
+            if (not watch["correction"] or type(replacement) is not dict or set(replacement) != {"workflow_id", "revision"}
+                    or not valid_reference(replacement["workflow_id"]) or type(replacement["revision"]) is not int):
+                raise ValueError("invalid_correction")
+            old = connection.execute("SELECT * FROM workflows WHERE project_id = ? AND workflow_id = ?",
+                                     (policy.project_id, replacement["workflow_id"])).fetchone()
+            if old is None or old["revision"] != replacement["revision"] or old["state"] != "ready":
+                raise ValueError("correction_conflict")
+            previous_document = _view(old)
+            intent = previous_document["intent"]
+            if set(topics) != set(previous_document["topics"]):
+                raise ValueError("correction_scope_changed")
+        document = {"intent": intent, "topics": sorted(topics), "preconditions": conditions,
+                    "steps": normalized, "replaces": replacement}
+        if replacement is None:
+            workflow_id = reference(key, "once-workflow-v1", intent, document["topics"])
+            old = connection.execute("SELECT * FROM workflows WHERE project_id = ? AND workflow_id = ?",
+                                     (policy.project_id, workflow_id)).fetchone()
+            if old is not None and _shape(_view(old)) != _shape(document):
+                raise ValueError("correction_required")
+        return document, fingerprint
+
+    def submit(self, *, workspace, request_id, proposal, now=None):
+        try:
+            with self.store.database.transaction(write=True) as connection:
+                policy = _eligible_policy(connection, workspace)
+                if policy is None:
+                    return {"error": "not_authorized"}
+                watch = self._open(connection, policy, request_id, utc_time(now))
+                if watch is None:
+                    return {"error": "unavailable_request"}
+                document, fingerprint = self._normalize(connection, policy, self.store.keys.read(policy.key_ref), watch, proposal)
+                connection.execute("UPDATE workflow_turns SET proposal_json = ?, proposal_fingerprint = ? WHERE project_id = ? AND request_id = ?",
+                                   (json.dumps(document, ensure_ascii=False), fingerprint, policy.project_id, request_id))
+                return {"state": "staged", "request_id": request_id}
+        except ValueError as exc:
+            return {"error": str(exc) if str(exc) in ("invalid_proposal", "invalid_step", "unobserved_step",
+                    "invalid_anchor", "unverified_check", "check_used_as_edit", "missing_edit_or_check",
+                    "later_unverified_action", "invalid_correction", "correction_conflict", "correction_scope_changed", "correction_required")
+                    else "invalid_context"}
+        except (StoreUnavailable, OSError):
+            return {"error": "unavailable"}
+
+    def finish(self, connection, policy, key, event, turn_ref, payload, now):
+        project = policy.project_id
+        watch = _turn(connection, project, event["session_ref"])
+        if watch is None:
+            return
+        try:
+            if (watch["proposal_json"] is None or watch["turn_ref"] != turn_ref
+                    or watch["consent_version"] != policy.consent_version or watch["started_at"] < timestamp(now - TURN_TTL)
+                    or payload.get("stop_hook_active") is True):
+                return
+            if not self._complete_source(connection, policy, watch, checkpoint=event["sequence"]):
+                return
+            stored = json.loads(watch["proposal_json"])
+            proposed = {name: stored[name] for name in ("topics", "preconditions")}
+            proposed["steps"] = [{name: step[name] for name in ("action", "resource", "event_id", "anchor") if name in step}
+                                 for step in stored["steps"]]
+            if stored["replaces"] is not None:
+                proposed["replaces"] = stored["replaces"]
+            document, fingerprint = self._normalize(connection, policy, key, watch, proposed)
+            if fingerprint != watch["proposal_fingerprint"] or document != stored:
+                return
+            replacement = document.pop("replaces")
+            workflow_id = reference(key, "once-workflow-v1", document["intent"], document["topics"])
+            if replacement is not None:
+                connection.execute("""UPDATE workflows SET proposal_json = ?, fingerprint = ?, source_host = ?,
+                    request_id = ?, supersedes = checkpoint_ref, checkpoint_ref = ?, revision = revision + 1,
+                    last_seen = ? WHERE project_id = ? AND workflow_id = ? AND revision = ? AND state = 'ready'""",
+                    (json.dumps(document, ensure_ascii=False), fingerprint, event["host"], watch["request_id"],
+                     event["event_id"], timestamp(now), project, replacement["workflow_id"], replacement["revision"]))
+            else:
+                count = connection.execute("SELECT count(*) FROM workflows WHERE project_id = ?", (project,)).fetchone()[0]
+                existing = connection.execute("SELECT 1 FROM workflows WHERE project_id = ? AND workflow_id = ?",
+                                              (project, workflow_id)).fetchone()
+                if count < MAX_WORKFLOWS or existing is not None:
+                    connection.execute("""INSERT INTO workflows VALUES (?,?,?,?,?,?,?,NULL,1,'ready',?)
+                        ON CONFLICT(project_id,workflow_id) DO UPDATE SET proposal_json = excluded.proposal_json,
+                        fingerprint = excluded.fingerprint, source_host = excluded.source_host,
+                        request_id = excluded.request_id, checkpoint_ref = excluded.checkpoint_ref,
+                        revision = workflows.revision + 1, last_seen = excluded.last_seen""", (project, workflow_id, json.dumps(document, ensure_ascii=False),
+                        fingerprint, event["host"], watch["request_id"], event["event_id"], timestamp(now)))
+        except (ValueError, OSError, KeyError):
+            return
+        finally:
+            connection.execute("DELETE FROM workflow_turns WHERE project_id = ? AND request_id = ?",
+                               (project, watch["request_id"]))
+
+    def recall_in_transaction(self, connection, policy, key, query, now):
+        intent, correction, normalized = classify(query)
+        if intent is None:
+            return {"state": "no_match", "workflows": []}
+        candidates = []
+        for row in connection.execute("SELECT * FROM workflows WHERE project_id = ? AND state = 'ready' ORDER BY last_seen DESC, workflow_id",
+                                      (policy.project_id,)):
+            item = _view(row)
+            if ((item["intent"] == intent or correction) and any(_topic_matches(topic, normalized) for topic in item["topics"])):
+                candidates.append((row, item))
+        if not candidates:
+            return {"state": "no_match", "workflows": []}
+        fingerprint = _fingerprint(policy, key)
+        matches = [item for row, item in candidates if _available(connection, policy, row, fingerprint, now)]
+        return {"state": "matched" if matches else "no_match", "workflows": matches[:3]}
+
+    def recall(self, *, workspace, query, now=None):
+        try:
+            with self.store.database.transaction() as connection:
+                policy = _eligible_policy(connection, workspace)
+                if policy is None:
+                    return {"error": "not_authorized"}
+                return self.recall_in_transaction(connection, policy, self.store.keys.read(policy.key_ref), query, utc_time(now))
+        except (StoreUnavailable, OSError, ValueError):
+            return {"error": "unavailable"}
+
+    def list(self, *, workspace):
+        try:
+            with self.store.database.transaction() as connection:
+                policy = _eligible_policy(connection, workspace)
+                if policy is None:
+                    return {"error": "not_authorized"}
+                return {"state": "indexed", "workflows": [_view(row) for row in connection.execute(
+                    "SELECT * FROM workflows WHERE project_id = ? ORDER BY workflow_id", (policy.project_id,))]}
+        except (StoreUnavailable, OSError, ValueError):
+            return {"error": "unavailable"}
+
+    def set_enabled(self, *, workspace, workflow_id, enabled, revision, now=None):
+        if not valid_reference(workflow_id) or type(revision) is not int or revision < 1:
+            return {"error": "invalid_context"}
+        try:
+            with self.store.database.transaction(write=True) as connection:
+                policy = _eligible_policy(connection, workspace)
+                if policy is None:
+                    return {"error": "not_authorized"}
+                row = connection.execute("SELECT * FROM workflows WHERE project_id = ? AND workflow_id = ?",
+                                         (policy.project_id, workflow_id)).fetchone()
+                if row is None or row["revision"] != revision:
+                    return {"error": "conflict"}
+                if enabled and not _available(connection, policy, row, _fingerprint(policy, self.store.keys.read(policy.key_ref)), utc_time(now)):
+                    return {"error": "stale_workflow"}
+                state = "ready" if enabled else "paused"
+                connection.execute("UPDATE workflows SET state = ?, revision = revision + 1 WHERE project_id = ? AND workflow_id = ?",
+                                   (state, policy.project_id, workflow_id))
+                return {"state": state, "revision": revision + 1}
+        except (StoreUnavailable, OSError, ValueError):
+            return {"error": "unavailable"}

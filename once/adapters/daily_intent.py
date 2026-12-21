@@ -39,3 +39,11 @@ def explicit_teaching(prompt):
     # 此判断只路由到原宿主的教学 Skill，实际规则来源及范围仍由用户确认。
     return bool(re.fullmatch(r"(?:以后|今后|从现在起)[^。！？\n]{1,120}(?:模块)[^。！？\n]{0,80}默认[^。！？\n]{1,80}[。！!]?",
                              prompt.strip()))
+
+
+def flag_related_prompt(prompt):
+    """Keep ambiguous requests for the specialized flag workflow on its existing path."""
+    if type(prompt) is not str:
+        return False
+    return bool(re.search(r"布尔实验|实验配置|实验开关|boolean\s+(?:experiment\s+)?flag", prompt, re.I)
+                or ("开关" in prompt and re.search(KEY_PATTERN, prompt)))

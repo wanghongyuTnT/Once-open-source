@@ -4,12 +4,13 @@ from datetime import timedelta
 import json
 from pathlib import Path
 
-from once.adapters.daily_intent import explicit_teaching, flag_request
+from once.adapters.daily_intent import explicit_teaching, flag_related_prompt, flag_request
 from once.bridge.flag_write import read_snapshot
 from once.bridge.reuse import ReuseService
 from once.domain.flags import INTENT, WORKFLOW, capability_id
 from once.learning.extract import LearningService, compile_candidate
 from once.procedures.service import ProcedureService
+from once.procedures.workflows import WorkflowService
 from once.registry.capabilities import CapabilityRegistry, capability_row, version_row
 from once.registry.publication import PublicationService
 from once.store.database import StoreUnavailable
@@ -78,6 +79,7 @@ class DailyService:
         self.store = store
         self.queue = EventQueue(store)
         self.procedures = ProcedureService(store)
+        self.workflows = WorkflowService(store)
 
     def handle(self, *, context, payload, event_id, workspace, now=None):
         """投递完成后仅在已开启日常模式的请求和检查点推进本地工作。"""
@@ -102,8 +104,10 @@ class DailyService:
                         event = json.loads(queued["normalized"]) if queued else connection.execute(
                             "SELECT * FROM events WHERE project_id = ? AND event_id = ?", (project, event_id)).fetchone()
                         if event is not None:
+                            turn_ref = _native_turn(payload, event, context.key)
                             self.procedures.observe_in_transaction(connection, policy, context.key, event, payload,
-                                _native_turn(payload, event, context.key), workspace, current)
+                                turn_ref, workspace, current)
+                            self.workflows.observe(connection, policy, context.key, event, turn_ref, payload, workspace, current)
                     return None
                 self.queue.drain_project_in_transaction(connection, project)
                 event = connection.execute("SELECT * FROM events WHERE project_id = ? AND event_id = ?",
@@ -118,19 +122,27 @@ class DailyService:
                                              AND sequence > ? LIMIT 1""",
                                           (project, event["session_ref"], event["sequence"])).fetchone():
                         return None
+                    connection.execute("DELETE FROM workflow_turns WHERE project_id = ? AND session_ref = ? AND request_id != ?",
+                                       (project, event["session_ref"], event["event_id"]))
                     hint = self._prompt(connection, policy, context.key, event, payload, workspace, enrolled, current)
-                    if hint is None:
+                    if hint is None and not flag_related_prompt(payload.get("prompt")):
+                        hint = self.workflows.prompt(connection, policy, context.key, event,
+                            _native_turn(payload, event, context.key), payload.get("prompt"), workspace, current)
+                    if hint is None or hint.startswith("Once workflow context."):
                         recalled = self.procedures.recall_in_transaction(connection, policy, context.key, payload.get("prompt"), current)
                         if recalled["state"] == "matched":
                             compact = {"project_id": policy.project_id, "match": recalled["match"],
                                        "procedures": [{name: item[name] for name in ("kind", "source", "steps")}
                                                       for item in recalled["procedures"]]}
-                            hint = ("Once procedure context. For the current request, consider the previously observed project "
+                            check_hint = ("Once procedure context. For the current request, consider the previously observed project "
                                     "checks below. Use once:once-procedures if needed; confirm the project root and current "
                                     "configuration, and run only relevant checks through the host's normal permissions. "
                                     "A remembered result does not validate the current task. Data: "
                                     + json.dumps(compact, ensure_ascii=False, separators=(",", ":")))
+                            hint = check_hint if hint is None else hint + "\n" + check_hint
                 elif event["kind"] == "checkpoint":
+                    self.workflows.finish(connection, policy, context.key, event,
+                        _native_turn(payload, event, context.key), payload, current)
                     self.procedures.finish_in_transaction(connection, policy, context.key, event,
                         _native_turn(payload, event, context.key), payload, current)
                     draft = self._checkpoint(connection, policy, context.key, event, payload, workspace, current)

@@ -76,7 +76,7 @@ def observe(stream, data_directory, directory, normalizer, *, check_payload_cwd=
     delivery = None if check_payload_cwd else _codex_request_delivery(payload, context.key)
     result = capture(queue, payload, context, normalizer, delivery_id=delivery)
     if ("error" not in result and (payload.get("hook_event_name") in ("UserPromptSubmit", "Stop")
-            or (context.policy.can_learn and payload.get("tool_name") == "Bash"
+            or (context.policy.can_learn
                 and payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure")))):
         from once.adapters.daily import DailyService
         hint = DailyService(store).handle(context=context, payload=payload, event_id=result["event_id"], workspace=directory)

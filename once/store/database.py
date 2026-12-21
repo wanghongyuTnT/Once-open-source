@@ -279,6 +279,33 @@ _MIGRATIONS = (
         )""",
         "CREATE INDEX procedure_observations_session ON procedure_observations(project_id,session_ref)",
     ),
+    (
+        """CREATE TABLE workflow_turns (
+            project_id TEXT NOT NULL REFERENCES daily_projects(project_id) ON DELETE CASCADE,
+            request_id TEXT NOT NULL, session_ref TEXT NOT NULL, turn_ref TEXT,
+            consent_version INTEGER NOT NULL, intent TEXT NOT NULL,
+            correction INTEGER NOT NULL CHECK (correction IN (0,1)),
+            started_at TEXT NOT NULL, proposal_json TEXT, proposal_fingerprint TEXT,
+            PRIMARY KEY(project_id,request_id), UNIQUE(project_id,session_ref),
+            FOREIGN KEY(project_id,request_id) REFERENCES events(project_id,event_id) ON DELETE CASCADE
+        )""",
+        """CREATE TABLE workflow_observations (
+            project_id TEXT NOT NULL, request_id TEXT NOT NULL, event_id TEXT NOT NULL,
+            tool_ref TEXT NOT NULL, tool_kind TEXT NOT NULL, failed INTEGER NOT NULL CHECK(failed IN (0,1)),
+            PRIMARY KEY(project_id,event_id), UNIQUE(project_id,tool_ref),
+            FOREIGN KEY(project_id,request_id) REFERENCES workflow_turns(project_id,request_id) ON DELETE CASCADE
+        )""",
+        """CREATE TABLE workflows (
+            project_id TEXT NOT NULL REFERENCES projects(project_id), workflow_id TEXT NOT NULL,
+            proposal_json TEXT NOT NULL, fingerprint TEXT NOT NULL,
+            source_host TEXT NOT NULL, request_id TEXT NOT NULL, checkpoint_ref TEXT NOT NULL,
+            supersedes TEXT, revision INTEGER NOT NULL CHECK(revision > 0),
+            state TEXT NOT NULL CHECK(state IN ('ready','paused')), last_seen TEXT NOT NULL,
+            PRIMARY KEY(project_id,workflow_id),
+            FOREIGN KEY(project_id,checkpoint_ref) REFERENCES events(project_id,event_id) ON DELETE CASCADE,
+            FOREIGN KEY(project_id,request_id) REFERENCES events(project_id,event_id) ON DELETE CASCADE
+        )""",
+    ),
 )
 
 

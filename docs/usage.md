@@ -83,3 +83,28 @@ Applicable memories may automatically appear in later relevant Chinese or Englis
 Categories are `test`, `lint`, `typecheck` and `build`. Use the current revision from `procedures`. Availability depends on project authorization, the evidence, recent observation and configuration integrity. Memories expire for recall after 30 days. The bundled `once-procedures` Skill can also inspect and use these suggestions inside the native host.
 
 Run `python3 -B tools/probe_procedures.py` to exercise native two-host recall with disposable projects and local fixture replies.
+
+## Multi-step workflows
+
+After enabling project-root daily evidence mode, use everyday requests such as “Fix validation handling” or “修复参数校验”. For eligible requests the hook provides `Once workflow context` and the installed `once-workflows` Skill can summarize the completed work from live observations. The agent should do this only when a successful supported check and reusable development steps are present.
+
+The workflow stores a small set of topics, preconditions, ordered inspect/edit/verify actions and optional existing project-relative file anchors. Inspection and edit classifications are host summaries. Verification steps retain the actual recorded command and outcome. Successful task memories can be recalled in a later relevant Chinese or English coding request. The current implementation matches an eligible development intent and at least one stored topic word.
+
+| Command | Purpose |
+|---|---|
+| `workflow-evidence --request-id <ref> --workspace <root>` | Inspect current turn's observed tool references and supported check outcomes |
+| `workflow-submit --request-id <ref> --workspace <root>` | Stage a structured JSON summary on stdin; publication requires the complete native checkpoint |
+| `workflows --workspace <root>` | List stored work, provenance and revisions |
+| `workflow-recall <query> --workspace <root>` | Retrieve applicable advisory workflows |
+| `workflow-pause <id> --workspace <root> --expected-revision <n>` | Pause a workflow |
+| `workflow-resume <id> --workspace <root> --expected-revision <n>` | Resume a workflow when its evidence is still applicable |
+
+The installed Skill documents the submission schema and accepted preconditions. It requires 1–4 concise topics, 1–4 preconditions, and 2–6 ordered steps containing an edit and ending with a supported successful check. Each step must link to an observed event in the current turn. A same-structure success can refresh the record. To change the remembered steps, explicitly ask the host to correct the workflow and complete a new task with a successful check. The submission includes the existing workflow ID and revision. Once increments the revision after checking the complete turn.
+
+For an actual two-host synthetic example, run:
+
+```bash
+python3 -B tools/probe_workflows.py
+```
+
+The probe runs three distinct coding tasks, recalls the initial workflow from Codex in Claude Code, then uses the corrected workflow in Codex. Model replies are local fixtures.

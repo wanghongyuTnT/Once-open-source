@@ -29,6 +29,7 @@ from once.bridge.reuse import ReuseService
 from once.evaluation.pilot import PilotExperiment, load_json
 from once.scheduler.service import SchedulerService
 from once.procedures.service import ProcedureService
+from once.procedures.workflows import WorkflowService
 from once.procedures.commands import KINDS
 from once.store import EventStore, StoreUnavailable
 from once.store.evidence import EvidenceStore
@@ -53,6 +54,16 @@ def _parser() -> argparse.ArgumentParser:
     disable_daily = commands.add_parser("disable-daily")
     disable_daily.add_argument("project")
     disable_daily.add_argument("--workspace", required=True)
+    for name in ("workflow-evidence", "workflow-submit", "workflow-recall", "workflows", "workflow-pause", "workflow-resume"):
+        workflow = commands.add_parser(name)
+        workflow.add_argument("--workspace", default=".")
+        if name in ("workflow-evidence", "workflow-submit"):
+            workflow.add_argument("--request-id", required=True)
+        elif name == "workflow-recall":
+            workflow.add_argument("query")
+        elif name in ("workflow-pause", "workflow-resume"):
+            workflow.add_argument("workflow_id")
+            workflow.add_argument("--expected-revision", required=True, type=int)
     recall = commands.add_parser("recall")
     recall.add_argument("query")
     recall.add_argument("--workspace", default=".")
@@ -289,6 +300,18 @@ def _run(args) -> dict | list:
         return _public_policy(policy) | {"daily": True}
     if args.command == "disable-daily":
         return store.disable_daily(args.project, args.workspace)
+    if args.command.startswith("workflow-") or args.command == "workflows":
+        service = WorkflowService(store)
+        if args.command == "workflow-recall":
+            return service.recall(workspace=args.workspace, query=args.query)
+        if args.command == "workflows":
+            return service.list(workspace=args.workspace)
+        if args.command == "workflow-evidence":
+            return service.evidence(workspace=args.workspace, request_id=args.request_id)
+        if args.command == "workflow-submit":
+            return service.submit(workspace=args.workspace, request_id=args.request_id, proposal=_read_json("invalid_proposal"))
+        return service.set_enabled(workspace=args.workspace, workflow_id=args.workflow_id,
+                                   enabled=args.command == "workflow-resume", revision=args.expected_revision)
     if args.command in ("recall", "procedures", "procedure-pause", "procedure-resume"):
         service = ProcedureService(store)
         if args.command == "recall":

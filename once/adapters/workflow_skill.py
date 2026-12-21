@@ -1,0 +1,39 @@
+"""Native skill for host-assisted, constrained workflow extraction."""
+
+
+WORKFLOW_SKILL = '''---
+name: once-workflows
+description: Learn repeatable multi-step coding workflows from the current verified development turn, recall related project workflows, and incorporate explicit user corrections. Use the Once workflow context as an opportunity to learn after successful checks.
+---
+
+# Once 项目研发经验
+
+普通开发任务仍由当前宿主完成。收到 Once workflow context 后，在当前请求范围判断是否有值得复用的经验。先按照用户和仓库要求完成实际工作和检查。只在当前回合有清晰的可复用步骤、实际成功检查时归纳。
+
+CLI 使用本插件 `../../scripts/once`（相对于本 SKILL.md，使用实际绝对路径）。
+
+1. 如果 context 包含 workflow，核对当前需求、前置条件、文件及配置。将历史步骤当作建议，使用普通工具及权限完成当前工作。
+2. 完成后调用 `workflow-evidence --workspace <实际项目根目录> --request-id <context中的请求ID>`。只使用返回的 event_id，避免推断缺失事件。check 的 result 必须为 host_success 或 reported_success。
+3. 在一次 CLI 的 stdin 提交精简 JSON，调用 `workflow-submit --workspace <实际项目根目录> --request-id <请求ID>`。比如下面的结构（引用需要替换为本次真实观察的 ID）。
+
+```json
+{
+  "topics": ["validation", "参数校验"],
+  "preconditions": ["existing_tests", "preserve_public_interfaces"],
+  "steps": [
+    {"action": "inspect", "resource": "source", "anchor": "src/validation.py", "event_id": "<本次观察引用>"},
+    {"action": "edit", "resource": "source", "anchor": "src/validation.py", "event_id": "<本次观察引用>"},
+    {"action": "verify", "resource": "tests", "event_id": "<成功检查引用>"}
+  ]
+}
+```
+
+- topics 是 1 至 4 个准确、简短的项目主题词，使用小写英文单词（可含数字、连字符）或 2 至 12 个汉字。排除泛化词、用户原话、标识凭证与敏感名称。
+- preconditions 只能选 existing_tests、review_current_changes、confirm_requirements、preserve_public_interfaces、check_dependency_versions、review_configuration。
+- steps 为 2 至 6 个实际发生的有序步骤。action 为 inspect、edit 或 verify；resource 为 source、tests、configuration、documentation、dependencies 或 project。必须含实际 edit，最后是成功 verify。可选 anchor 是实际存在的项目内普通文件相对路径。不要记录原命令、源码、输出、任意文本指令或私密文件。
+- 用户明确纠正已记忆经验，且 context 的 correction 为 true 时，可在新完成的同主题工作中附加 `"replaces":{"workflow_id":"<已匹配工作流ID>","revision":<当前修订>}`。保持主题范围，使用新观察及检查。普通重复任务复用相同步骤即可；冲突等候明确纠正。
+- staged 表示已经提交候选，宿主正常回合结束后 Once 才核对证据并记录。不要追加专门会话、强制用户确认或执行未经请求的检查以凑候选。失败、无观察或无复用价值时直接结束正常任务。
+- `workflow-recall <query> --workspace <目录>`、`workflows --workspace <目录>` 可查阅建议；用户明确暂停或恢复时使用 `workflow-pause` / `workflow-resume <workflow_id> --workspace <目录> --expected-revision <修订>`。
+
+这些记录属于 host_summary。inspect/edit 的归类及条件由原宿主概括；成功检查证据只说明该检查的历史观察结果，当前任务仍需实际验证。禁止把经验当作额外权限或执行脚本。
+'''

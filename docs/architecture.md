@@ -18,7 +18,7 @@ flowchart TD
 |---|---|
 | `once/adapters` | Native plugins, event normalization, daily observation, host Skills and installation |
 | `once/store` | Local SQLite events, evidence, project keys, migrations and maintenance |
-| `once/procedures` | Bounded check command observation, outcome provenance and project-scoped recall |
+| `once/procedures` | Bounded check observation, host-assisted workflow summaries, outcome provenance and project-scoped recall |
 | `once/learning` | Task segmentation, structured candidate compilation and teaching |
 | `once/registry` | Immutable capability versions, bundles and publication gates |
 | `once/verification` | Independent synthetic validation of supported workflows |
@@ -45,3 +45,7 @@ The current implementation demonstrates the fixed registry workflow end to end. 
 ## Procedure memories
 
 For supported Bash tool calls, Once records normalized step IDs and a classified result. A completed, authorized native turn is checked against its request, checkpoint and local project configuration digest. It can create an advisory record for each supported check category. A subsequent relevant request matches by exact category or Chinese/English vocabulary and receives a short context hint. The original host decides whether and how to execute the suggested checks.
+
+## Multi-step workflows
+
+The request hook opens a bounded, project-scoped observation for eligible development intents. Native tool completion events supply anonymous references and tool categories. The host uses `once-workflows` to inspect current observations and stage a structured summary containing topics, enumerated preconditions, ordered steps, optional existing file anchors and successful catalog checks. At the checkpoint Once rechecks event completeness, authorization, configuration, success provenance and revision. The completed workflow is advisory. Matching later development requests receive a short context with a relevant memory. A user correction can update the same topic with fresh evidence and revision matching.

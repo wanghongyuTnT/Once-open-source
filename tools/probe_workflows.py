@@ -1,0 +1,182 @@
+"""Native multi-step learning, reuse and correction in disposable host sessions."""
+
+import json
+from pathlib import Path
+import shlex
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from once.procedures.workflows import WorkflowService
+from once.store import EventStore
+from tools.probe_daily import (DailyClaudeFixture, DailyCodexFixture, claude_turn, codex_turn,
+                               command, install_hosts, server, strings)
+
+
+MARKER = "Once workflow context."
+TOPICS = ["validation", "参数校验"]
+CHECK = ["python3", "-m", "unittest", "discover", "-s", "tests", "-q"]
+
+
+def packet(request):
+    for value in strings(request):
+        if MARKER in value:
+            tail = value.split(MARKER, 1)[1]
+            if "Data: " in tail:
+                try:
+                    return json.JSONDecoder().raw_decode(tail.split("Data: ", 1)[1])[0]
+                except ValueError:
+                    pass
+    return None
+
+
+def observed(request):
+    for value in strings(request):
+        prefix = '{"state": "observed",'
+        if prefix in value:
+            try:
+                return json.JSONDecoder().raw_decode(value[value.index(prefix):])[0]
+            except ValueError:
+                pass
+    return None
+
+
+def submission(model, request):
+    evidence = observed(request)
+    assert evidence and evidence["request_id"] == model.workflow_packet["request_id"], "Missing native evidence result"
+    tools = [item for item in evidence["observations"] if item["tool"] == "shell"]
+    check = [item for item in tools if item.get("check") == "test" and item.get("result") in ("host_success", "reported_success")]
+    assert len(check) == 1 and len(tools) == (4 if model.correction else 3), evidence
+    steps = [{"action": "inspect", "resource": "source", "anchor": "validation.py", "event_id": tools[0]["event_id"]}]
+    if model.correction:
+        steps.append({"action": "inspect", "resource": "tests", "anchor": "tests/test_validation.py",
+                      "event_id": tools[1]["event_id"]})
+    steps += [{"action": "edit", "resource": "source", "anchor": "validation.py", "event_id": tools[-2]["event_id"]},
+              {"action": "verify", "resource": "tests", "event_id": check[0]["event_id"]}]
+    proposal = {"topics": TOPICS, "preconditions": ["existing_tests"], "steps": steps}
+    if model.correction:
+        old = model.workflow_packet["workflows"][0]
+        proposal["preconditions"].append("review_current_changes")
+        proposal["replaces"] = {"workflow_id": old["workflow_id"], "revision": old["revision"]}
+    return command(model.plugin_path, "workflow-submit", "--workspace", str(model.workspace),
+                   "--request-id", evidence["request_id"], body=proposal)
+
+
+class WorkflowCodexFixture(DailyCodexFixture):
+    def output_item(self, request, number):
+        model = self.server
+        if model.first:
+            model.workflow_packet = packet(request)
+        if model.command_index < len(model.commands) and model.commands[model.command_index].get("cmd") == "SUBMIT_WORKFLOW":
+            model.commands[model.command_index] = {"cmd": submission(model, request)}
+        return super().output_item(request, number)
+
+
+class WorkflowClaudeFixture(DailyClaudeFixture):
+    def output_block(self, request, number):
+        model = self.server
+        if model.first and any(tool.get("name") == "Bash" for tool in request.get("tools", [])):
+            model.workflow_packet = packet(request)
+        model.workflow_skill_seen = getattr(model, "workflow_skill_seen", False) or (
+            "项目研发经验" in json.dumps(request, ensure_ascii=False))
+        if model.index < len(model.commands) and model.commands[model.index][0] == "SUBMIT_WORKFLOW":
+            model.commands[model.index] = (submission(model, request), "staged")
+        return super().output_block(request, number)
+
+
+def python_command(script):
+    return shlex.join(["python3", "-c", script])
+
+
+def edit_script(anchor, field, expression, value, expected):
+    source = ("from pathlib import Path; p=Path(" + repr(anchor) + "); s=p.read_text(); "
+              "before=" + repr("def " + field + "(value):\n    return value\n") + "; "
+              "assert before in s; p.write_text(s.replace(before, " + repr("def " + field + "(value):\n    return " + expression + "\n") + ")); "
+              "t=Path('tests/test_validation.py'); t.write_text(t.read_text() + " +
+              repr("\n    def test_" + field + "(self):\n        self.assertEqual(validation." + field + "(" +
+                   repr(value) + "), " + repr(expected) + ")\n") + "); print('changed')")
+    return python_command(source)
+
+
+def task(model, *, field, expression, value, expected, learn, use_memory=False, correction=False, skill=False):
+    current = model.workflow_packet
+    assert current and current["intent"] == "bugfix"
+    anchor, check = "validation.py", CHECK
+    inspection_paths = [anchor]
+    if use_memory:
+        remembered = current["workflows"][0]
+        anchor = remembered["steps"][0]["anchor"]
+        check = remembered["steps"][-1]["argv"]
+        inspection_paths = [step["anchor"] for step in remembered["steps"] if step["action"] == "inspect" and "anchor" in step]
+    else:
+        assert not current["workflows"]
+    if correction and "tests/test_validation.py" not in inspection_paths:
+        inspection_paths.append("tests/test_validation.py")
+    commands = [(python_command(f"from pathlib import Path; print(Path({path!r}).read_text())"), "def ")
+                for path in inspection_paths]
+    commands.extend([(edit_script(anchor, field, expression, value, expected), "changed"), (shlex.join(check), "OK")])
+    if learn:
+        model.correction = correction
+        commands.extend([(command(model.plugin_path, "workflow-evidence", "--workspace", str(model.workspace),
+                                  "--request-id", current["request_id"]), "observed"), ("SUBMIT_WORKFLOW", "staged")])
+    if skill:
+        commands.insert(0, ({"name": "Skill", "input": {"skill": "once:once-workflows"}}, None))
+    return commands
+
+
+def run(root, codex_model, claude_model):
+    data, work = root / "data", root / "workspace"
+    data.mkdir(mode=0o700)
+    work.mkdir()
+    (work / "tests").mkdir()
+    (work / "validation.py").write_text("def normalize_name(value):\n    return value\n\ndef normalize_region(value):\n    return value\n\ndef normalize_label(value):\n    return value\n")
+    (work / "tests" / "test_validation.py").write_text(
+        "import unittest\nimport validation\n\nclass TestValidation(unittest.TestCase):\n"
+        "    def test_baseline(self):\n        self.assertEqual(validation.normalize_name('a'), 'a')\n")
+    codex, claude, codex_plugin, claude_plugin = install_hosts(root, data, work, codex_model, claude_model)
+    for model, plugin in ((codex_model, codex_plugin), (claude_model, claude_plugin)):
+        model.plugin_path, model.workspace = plugin, work
+    setup = command(codex_plugin, "enable-daily", "--workspace", str(work), "--mode", "evidence")
+    codex_turn(codex, codex_model, "为当前合成项目启用 Once 结构化证据学习。", [(setup, "daily")])
+    codex_turn(codex, codex_model, "Fix validation of names by trimming extra whitespace.",
+                factory=lambda _: task(codex_model, field="normalize_name", expression="value.strip()", value=" a ",
+                                       expected="a", learn=True))
+    service = WorkflowService(EventStore(data, create=False))
+    initial = service.recall(workspace=work, query="修复参数校验")["workflows"][0]
+    assert initial["revision"] == 1 and initial["source_host"] == "codex"
+    assert initial["steps"][-1]["result"] == "reported_success"
+    assert len(initial["steps"]) == 3 and "return value.strip()" in (work / "validation.py").read_text()
+
+    claude_turn(claude, claude_model, work,
+                "Correct the remembered workflow for validation: fix region case and inspect existing tests before editing.",
+                factory=lambda _: task(claude_model, field="normalize_region", expression="value.lower()", value="EU",
+                                       expected="eu", learn=True, use_memory=True, correction=True, skill=True))
+    assert claude_model.workflow_packet["workflows"][0]["workflow_id"] == initial["workflow_id"]
+    assert claude_model.workflow_skill_seen
+    corrected = service.recall(workspace=work, query="fix validation")["workflows"][0]
+    assert corrected["revision"] == 2 and corrected["source_host"] == "claude-code"
+    assert corrected["supersedes"] == initial["checkpoint_ref"]
+    assert corrected["steps"][-1]["result"] == "host_success" and len(corrected["steps"]) == 4
+    codex_turn(codex, codex_model, "修复参数校验中的标签转换问题。",
+                factory=lambda _: task(codex_model, field="normalize_label", expression="value.upper()", value="ok",
+                                       expected="OK", learn=False, use_memory=True))
+    assert codex_model.workflow_packet["workflows"][0]["revision"] == 2
+    assert len(codex_model.commands) == 4 and "tests/test_validation.py" in codex_model.commands[1]["cmd"]
+    source = (work / "validation.py").read_text()
+    assert all(expression in source for expression in ("value.strip()", "value.lower()", "value.upper()"))
+    assert len(service.list(workspace=work)["workflows"]) == 1
+    claude_turn(claude, claude_model, work, "请解释 README 的结构。")
+    assert claude_model.workflow_packet is None
+    return {"codex": codex.run("--version").strip(), "claude": claude.run(["--version"], claude.root).strip(),
+            "model": "loopback_fixture", "ordinary_request_learning": True, "verified_multistep_candidate": True,
+            "codex_to_claude": True, "claude_native_skill_invoked": True, "explicit_correction_revision": 2,
+            "claude_to_codex": True, "corrected_inspection_reused": True, "distinct_tasks_completed": 3, "unrelated_prompt_silent": True,
+            "actual_project_test_runs": 3, "source_provenance_distinguished": True}
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="once-workflow-probe-") as temporary:
+        with server(WorkflowCodexFixture) as codex_model, server(WorkflowClaudeFixture) as claude_model:
+            print(json.dumps(run(Path(temporary).resolve(), codex_model, claude_model), indent=2))

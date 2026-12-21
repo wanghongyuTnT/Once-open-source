@@ -18,6 +18,7 @@ flowchart TD
 |---|---|
 | `once/adapters` | Native plugins, event normalization, daily observation, host Skills and installation |
 | `once/store` | Local SQLite events, evidence, project keys, migrations and maintenance |
+| `once/procedures` | Bounded check command observation, outcome provenance and project-scoped recall |
 | `once/learning` | Task segmentation, structured candidate compilation and teaching |
 | `once/registry` | Immutable capability versions, bundles and publication gates |
 | `once/verification` | Independent synthetic validation of supported workflows |
@@ -40,3 +41,7 @@ Both hosts may share a local registry when configured with the same data directo
 ## Scope
 
 The current implementation demonstrates the fixed registry workflow end to end. The local CLI, stored evidence contracts, validation, and host guidance provide extension points for other independently verifiable workflows.
+
+## Procedure memories
+
+For supported Bash tool calls, Once records normalized step IDs and a classified result. A completed, authorized native turn is checked against its request, checkpoint and local project configuration digest. It can create an advisory record for each supported check category. A subsequent relevant request matches by exact category or Chinese/English vocabulary and receives a short context hint. The original host decides whether and how to execute the suggested checks.

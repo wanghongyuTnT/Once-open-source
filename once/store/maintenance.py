@@ -20,7 +20,7 @@ from once.store.queue import EventQueue, loss_name
 from once.store.scheduled import reference
 
 
-DATA_TABLES = ("daily_turns", "daily_projects", "scheduled_tasks", "schedules", "corrections", "run_steps", "runs", "execution_grants",
+DATA_TABLES = ("procedure_observations", "procedures", "daily_turns", "daily_projects", "scheduled_tasks", "schedules", "corrections", "run_steps", "runs", "execution_grants",
                "validations", "validation_runs", "versions", "capabilities", "task_events", "tasks",
                "evidence", "pending_events", "events", "capture_gaps", "history_imports")
 
@@ -85,6 +85,10 @@ def _delete_expired(connection, policy, cutoff, now):
                                       (project, cutoff)):
             removed_sessions[row["session_ref"]] += row["n"]
     removed = {}
+    removed["procedure_observations"] = connection.execute("DELETE FROM procedure_observations WHERE project_id = ? AND observed_at < ?",
+                                                         (project, timestamp(now - timedelta(hours=2)))).rowcount
+    removed["procedures"] = connection.execute("DELETE FROM procedures WHERE project_id = ? AND last_seen < ?",
+                                               (project, cutoff)).rowcount
     removed["daily_turns"] = connection.execute("DELETE FROM daily_turns WHERE project_id = ? AND started_at < ?",
                                                (project, timestamp(now - timedelta(hours=2)))).rowcount
     removed["evidence"] = connection.execute("""DELETE FROM evidence WHERE project_id = ? AND
@@ -95,6 +99,9 @@ def _delete_expired(connection, policy, cutoff, now):
     for table in ("events", "pending_events"):
         removed[table] = connection.execute(f"DELETE FROM {table} WHERE project_id = ? AND received_at < ?",
                                             (project, cutoff)).rowcount
+    removed["procedures"] += connection.execute("""DELETE FROM procedures WHERE project_id = ?
+                 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.project_id = procedures.project_id
+                                 AND e.event_id = procedures.source_event_ref)""", (project,)).rowcount
     for session, count in removed_sessions.items():
         remaining = connection.execute("""SELECT 1 FROM events WHERE project_id = ? AND session_ref = ?
                  UNION ALL SELECT 1 FROM pending_events WHERE project_id = ? AND session_ref = ? LIMIT 1""",
@@ -208,6 +215,8 @@ class MaintenanceService:
         last = [connection.execute("SELECT coalesce(max(sequence),0) FROM events WHERE project_id = ?", (project,)).fetchone()[0],
                 connection.execute("SELECT coalesce(max(queue_id),0) FROM pending_events WHERE project_id = ?", (project,)).fetchone()[0]]
         mutable_views = (
+            ("procedure_observations", "event_id, outcome, observed_at", "event_id"),
+            ("procedures", "kind, revision, state", "kind"),
             ("daily_projects", "enabled_at, offered_version", "project_id"),
             ("daily_turns", "request_event_id, started_at", "project_id"),
             ("capabilities", "capability_id, revision", "capability_id"),

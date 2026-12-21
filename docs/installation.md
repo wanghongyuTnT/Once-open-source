@@ -9,7 +9,7 @@ Python 3.11 or newer, a supported local Codex or Claude Code CLI, and an actual 
 From the repository:
 
 ```bash
-python3 -m once build-daily-bundle ./dist/once-daily-0.4.0 \
+python3 -m once build-daily-bundle ./dist/once-daily-0.5.0 \
   --shared-data-dir "$HOME/.local/share/once/data"
 ```
 
@@ -24,7 +24,7 @@ mkdir -p -m 700 "$HOME/.local/share/once/data"
 ### Codex
 
 ```bash
-codex plugin marketplace add "$(pwd)/dist/once-daily-0.4.0/codex"
+codex plugin marketplace add "$(pwd)/dist/once-daily-0.5.0/codex"
 codex plugin add once@once-local
 ```
 
@@ -33,7 +33,7 @@ Review the bundled hooks through the host's hook review flow and start a new ses
 ### Claude Code
 
 ```bash
-claude plugin marketplace add "$(pwd)/dist/once-daily-0.4.0/claude"
+claude plugin marketplace add "$(pwd)/dist/once-daily-0.5.0/claude"
 claude plugin install once@once-local --scope user
 ```
 
@@ -46,7 +46,7 @@ For host-specific configuration, consult [Codex Hooks](https://learn.chatgpt.com
 In the host, ask to enable Once for the current repository. The bundled `once-project` Skill checks the actual project root and sets up the selected mode:
 
 - **metadata** — minimal event recording and local archiving.
-- **evidence** — additionally allows the supported workflow to collect limited structured evidence and generate candidates.
+- **evidence** — additionally allows supported workflows to collect limited structured evidence, generate candidates and remember observed check commands.
 
 For manual setup, use the [CLI](usage.md). Existing registered projects must explicitly opt into daily mode. The host continues to handle ordinary development tasks and permission checks.
 

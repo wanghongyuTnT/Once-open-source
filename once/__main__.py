@@ -28,6 +28,8 @@ from once.bridge.execution import ExecutionService
 from once.bridge.reuse import ReuseService
 from once.evaluation.pilot import PilotExperiment, load_json
 from once.scheduler.service import SchedulerService
+from once.procedures.service import ProcedureService
+from once.procedures.commands import KINDS
 from once.store import EventStore, StoreUnavailable
 from once.store.evidence import EvidenceStore
 from once.store.maintenance import MaintenanceService
@@ -51,6 +53,16 @@ def _parser() -> argparse.ArgumentParser:
     disable_daily = commands.add_parser("disable-daily")
     disable_daily.add_argument("project")
     disable_daily.add_argument("--workspace", required=True)
+    recall = commands.add_parser("recall")
+    recall.add_argument("query")
+    recall.add_argument("--workspace", default=".")
+    procedures = commands.add_parser("procedures")
+    procedures.add_argument("--workspace", default=".")
+    for name in ("procedure-pause", "procedure-resume"):
+        procedure = commands.add_parser(name)
+        procedure.add_argument("kind", choices=KINDS)
+        procedure.add_argument("--workspace", default=".")
+        procedure.add_argument("--expected-revision", required=True, type=int)
     for name in ("pause", "resume", "revoke", "events", "gaps", "tasks", "evidence-list", "prune-evidence"):
         commands.add_parser(name).add_argument("project")
     drain = commands.add_parser("drain")
@@ -277,6 +289,14 @@ def _run(args) -> dict | list:
         return _public_policy(policy) | {"daily": True}
     if args.command == "disable-daily":
         return store.disable_daily(args.project, args.workspace)
+    if args.command in ("recall", "procedures", "procedure-pause", "procedure-resume"):
+        service = ProcedureService(store)
+        if args.command == "recall":
+            return service.recall(workspace=args.workspace, query=args.query)
+        if args.command == "procedures":
+            return service.list(workspace=args.workspace)
+        return service.set_enabled(workspace=args.workspace, kind=args.kind,
+                                   enabled=args.command == "procedure-resume", expected_revision=args.expected_revision)
     if args.command.startswith("schedule-") or args.command == "schedules":
         return _run_schedule(store, args)
     if args.command in ("retention-prune", "cleanup-project", "forget-preview", "forget-project"):

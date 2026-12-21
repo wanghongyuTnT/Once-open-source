@@ -25,3 +25,7 @@ Never commit local state or generated installation bundles containing a personal
 ## Testing
 
 Bundled tests and examples use synthetic data and disposable local projects. Native-host probes use mock loopback model responses and isolated configuration. The Codex hook run option is restricted to reviewed synthetic hooks in an isolated test configuration. Everyday plugin installation follows the actual host's native permission and trust process.
+
+## Procedure memory
+
+The bounded check catalog stores normalized command identifiers, classified outcomes, local evidence references, source host, timestamps and a keyed digest of selected project configuration files. Raw prompt text, command strings and tool output are excluded from procedure persistence. Only authorized project-root daily evidence is eligible. Temporary observations have a two-hour lifetime and a project limit of 256 entries. Recall checks current configuration, authorization and source references. Project forgetting removes procedure records. The procedure feature provides advice and leaves command execution to the host's normal permission controls.

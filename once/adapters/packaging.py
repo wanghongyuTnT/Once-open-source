@@ -12,13 +12,15 @@ from once.adapters.codex.learning_skill import LEARNING_SKILL
 from once.adapters.codex.reuse_skill import REUSE_SKILL
 from once.adapters.schedule_skill import SCHEDULE_SKILL
 from once.adapters.project_skill import PROJECT_SKILL
+from once.adapters.procedure_skill import PROCEDURE_SKILL
 from once.console.server import STATIC_DIR, STATIC_FILES
 
 
-PLUGIN_VERSION = "0.4.0"
+PLUGIN_VERSION = "0.5.0"
 SKILLS = (("once-learn", LEARNING_SKILL), ("once-add-boolean-flag", REUSE_SKILL),
           ("once-diagnose-build", BUILD_SKILL), ("once-bug-review", BUG_SKILL),
-          ("once-scheduled-tasks", SCHEDULE_SKILL), ("once-project", PROJECT_SKILL))
+          ("once-scheduled-tasks", SCHEDULE_SKILL), ("once-project", PROJECT_SKILL),
+          ("once-procedures", PROCEDURE_SKILL))
 
 
 def validate_marketplace_name(name):

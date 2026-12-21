@@ -189,13 +189,7 @@ def claude_turn(probe, model, workspace, prompt, commands=(), factory=None, resu
     return final["session_id"]
 
 
-def run(root, codex_model, claude_model):
-    data = root / "data"
-    data.mkdir(mode=0o700)
-    workspace = root / "workspace"
-    workspace.mkdir()
-    source = workspace / "flags.json"
-    source.write_text('{"layout":"flags-v1","flags":{"home.tip":true}}\n')
+def install_hosts(root, data, workspace, codex_model, claude_model):
     bundle = build_daily_bundle(root / "bundle", data, name=MARKETPLACE)
     executable = shutil.which("codex")
     if executable is None:
@@ -224,6 +218,17 @@ def run(root, codex_model, claude_model):
     claude.plugin = claude_plugin
     for plugin in (codex_plugin, claude_plugin):
         assert json.loads((plugin / "once-runtime.json").read_text())["data_directory"] == str(data)
+    return codex, claude, codex_plugin, claude_plugin
+
+
+def run(root, codex_model, claude_model):
+    data = root / "data"
+    data.mkdir(mode=0o700)
+    workspace = root / "workspace"
+    workspace.mkdir()
+    source = workspace / "flags.json"
+    source.write_text('{"layout":"flags-v1","flags":{"home.tip":true}}\n')
+    codex, claude, codex_plugin, claude_plugin = install_hosts(root, data, workspace, codex_model, claude_model)
 
     # 每次均使用普通用户话术，无 Skill 名、无数据目录参数或手工 worker。
     setup = command(codex_plugin, "enable-daily", "--workspace", str(workspace), "--mode", "evidence")
@@ -301,7 +306,7 @@ def run(root, codex_model, claude_model):
                factory=lambda packet: plan_commands(codex_plugin, other, packet))
     assert codex_model.packet["project_id"] == reverse_project and codex_model.packet["state"] == "matched"
     assert EventQueue(store).pending_count(reverse_project) == 0
-    return {"codex": codex.run("--version").strip(), "claude_code": claude.run(["--version"], claude_root).strip(),
+    return {"codex": codex.run("--version").strip(), "claude_code": claude.run(["--version"], claude.root).strip(),
             "model": "loopback_fixture", "native_marketplaces": ["codex", "claude-code"],
             "persistent_install_new_sessions": True, "configured_shared_data": True, "codex_data_access_configured_once": True,
             "ordinary_setup": True, "ordinary_task_auto_candidate": "validated", "explicit_candidate_activation": "enabled",

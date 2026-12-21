@@ -21,3 +21,5 @@ python3 -B tools/demo_assistance.py
 ```
 
 When the requisite local CLIs are installed, `python3 -B tools/probe_daily.py` runs a disposable two-host integration probe on macOS with loopback model fixtures. Native host installation and actual request routing are exercised, while the model replies are predetermined.
+
+Run `python3 -B tools/probe_procedures.py` for an isolated native integration probe of cross-host procedure learning and automatic recall. It executes synthetic project checks with fixture model replies.

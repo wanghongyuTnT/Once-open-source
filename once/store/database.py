@@ -260,6 +260,25 @@ _MIGRATIONS = (
             FOREIGN KEY (project_id, request_event_id) REFERENCES events(project_id, event_id) ON DELETE CASCADE
         )""",
     ),
+    (
+        """CREATE TABLE procedure_observations (
+            project_id TEXT NOT NULL REFERENCES daily_projects(project_id) ON DELETE CASCADE,
+            event_id TEXT NOT NULL, session_ref TEXT NOT NULL, turn_ref TEXT, tool_ref TEXT NOT NULL,
+            step_id TEXT NOT NULL, outcome TEXT NOT NULL CHECK (outcome IN ('host_success','reported_success','failed','unknown')),
+            fingerprint TEXT NOT NULL, consent_version INTEGER NOT NULL, observed_at TEXT NOT NULL,
+            PRIMARY KEY(project_id,event_id), UNIQUE(project_id,tool_ref)
+        )""",
+        """CREATE TABLE procedures (
+            project_id TEXT NOT NULL REFERENCES projects(project_id), kind TEXT NOT NULL,
+            steps_json TEXT NOT NULL, step_refs_json TEXT NOT NULL, fingerprint TEXT NOT NULL,
+            source TEXT NOT NULL CHECK (source IN ('host_success','reported_success')),
+            state TEXT NOT NULL CHECK (state IN ('ready','paused','stale')),
+            observations INTEGER NOT NULL CHECK (observations > 0), revision INTEGER NOT NULL CHECK (revision > 0),
+            source_host TEXT NOT NULL, source_event_ref TEXT NOT NULL, last_seen TEXT NOT NULL,
+            PRIMARY KEY(project_id,kind)
+        )""",
+        "CREATE INDEX procedure_observations_session ON procedure_observations(project_id,session_ref)",
+    ),
 )
 
 

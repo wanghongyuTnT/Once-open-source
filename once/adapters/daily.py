@@ -9,6 +9,7 @@ from once.bridge.flag_write import read_snapshot
 from once.bridge.reuse import ReuseService
 from once.domain.flags import INTENT, WORKFLOW, capability_id
 from once.learning.extract import LearningService, compile_candidate
+from once.procedures.service import ProcedureService
 from once.registry.capabilities import CapabilityRegistry, capability_row, version_row
 from once.registry.publication import PublicationService
 from once.store.database import StoreUnavailable
@@ -76,10 +77,12 @@ class DailyService:
     def __init__(self, store):
         self.store = store
         self.queue = EventQueue(store)
+        self.procedures = ProcedureService(store)
 
     def handle(self, *, context, payload, event_id, workspace, now=None):
         """投递完成后仅在已开启日常模式的请求和检查点推进本地工作。"""
-        if payload.get("hook_event_name") not in ("UserPromptSubmit", "Stop"):
+        name = payload.get("hook_event_name")
+        if name not in ("UserPromptSubmit", "Stop", "PostToolUse", "PostToolUseFailure"):
             return None
         current = utc_time(now)
         draft = hint = None
@@ -91,6 +94,16 @@ class DailyService:
                 project = policy.project_id
                 enrolled = connection.execute("SELECT * FROM daily_projects WHERE project_id = ?", (project,)).fetchone()
                 if enrolled is None:
+                    return None
+                if name in ("PostToolUse", "PostToolUseFailure"):
+                    if policy.can_learn:
+                        queued = connection.execute("SELECT normalized FROM pending_events WHERE project_id = ? AND event_id = ?",
+                                                    (project, event_id)).fetchone()
+                        event = json.loads(queued["normalized"]) if queued else connection.execute(
+                            "SELECT * FROM events WHERE project_id = ? AND event_id = ?", (project, event_id)).fetchone()
+                        if event is not None:
+                            self.procedures.observe_in_transaction(connection, policy, context.key, event, payload,
+                                _native_turn(payload, event, context.key), workspace, current)
                     return None
                 self.queue.drain_project_in_transaction(connection, project)
                 event = connection.execute("SELECT * FROM events WHERE project_id = ? AND event_id = ?",
@@ -106,7 +119,20 @@ class DailyService:
                                           (project, event["session_ref"], event["sequence"])).fetchone():
                         return None
                     hint = self._prompt(connection, policy, context.key, event, payload, workspace, enrolled, current)
+                    if hint is None:
+                        recalled = self.procedures.recall_in_transaction(connection, policy, context.key, payload.get("prompt"), current)
+                        if recalled["state"] == "matched":
+                            compact = {"project_id": policy.project_id, "match": recalled["match"],
+                                       "procedures": [{name: item[name] for name in ("kind", "source", "steps")}
+                                                      for item in recalled["procedures"]]}
+                            hint = ("Once procedure context. For the current request, consider the previously observed project "
+                                    "checks below. Use once:once-procedures if needed; confirm the project root and current "
+                                    "configuration, and run only relevant checks through the host's normal permissions. "
+                                    "A remembered result does not validate the current task. Data: "
+                                    + json.dumps(compact, ensure_ascii=False, separators=(",", ":")))
                 elif event["kind"] == "checkpoint":
+                    self.procedures.finish_in_transaction(connection, policy, context.key, event,
+                        _native_turn(payload, event, context.key), payload, current)
                     draft = self._checkpoint(connection, policy, context.key, event, payload, workspace, current)
             if draft is not None:
                 PublicationService(self.store).validate(**_scope(policy, workspace),

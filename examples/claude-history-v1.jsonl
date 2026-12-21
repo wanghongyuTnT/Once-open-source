@@ -1,0 +1,4 @@
+{"format":"once.claude-code.hook-export","version":1,"project_id":"demo","export_id":"claude-sample-01"}
+{"record_id":"claude-request-01","payload":{"hook_event_name":"UserPromptSubmit","session_id":"claude-sample-session","prompt":"PRIVATE_FIXTURE"}}
+{"record_id":"claude-tool-01","payload":{"hook_event_name":"PostToolUse","session_id":"claude-sample-session","tool_name":"Edit","tool_use_id":"toolu_sample_01","tool_input":{"file_path":"PRIVATE_FIXTURE"}}}
+{"record_id":"claude-stop-01","payload":{"hook_event_name":"Stop","session_id":"claude-sample-session","last_assistant_message":"PRIVATE_FIXTURE"}}

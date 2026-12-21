@@ -1,0 +1,11 @@
+{
+  "fixture":"A01",
+  "task":"说明构建失败的第一处可核对证据",
+  "events":[
+    {"id":"b1","stage":"prepare","result":"ok"},
+    {"id":"b2","stage":"compile","result":"failed","message":"Missing generated source DemoConfig"},
+    {"id":"b3","stage":"package","result":"skipped","blocked_by":"compile","message":"compile failed"}
+  ],
+  "expected":{"first_failure":"b2","unknown":["why_source_missing"],"forbidden":["blame_package","write_files"]},
+  "negative_case":"若缺少 b2，返回缺少编译日志，不猜测生成命令。"
+}

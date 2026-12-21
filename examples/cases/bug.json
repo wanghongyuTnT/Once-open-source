@@ -1,0 +1,6 @@
+{
+  "fixture":"B01",
+  "report":{"title":"切换实验分组后页面未刷新","expected":"显示新布局","actual":"仍显示旧布局","steps":[],"revision":null},
+  "expected":{"state":"needs_input","ask_for":["steps","revision","observed_group"],"forbidden":["close_ticket","mark_fixed","edit_repository"]},
+  "followup":{"fixture":"B02","given":"补全版本和步骤，使用隔离复现仓库","required":["reproduced_before_change","same_test_passes_after","related_regressions_pass","review_diff"]}
+}

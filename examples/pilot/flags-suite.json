@@ -1,0 +1,504 @@
+{
+  "schema_version": 1,
+  "id": "flags-pilot-synthetic-v1",
+  "source": "synthetic",
+  "controls": {
+    "project": "demo",
+    "host": "local-fixture",
+    "model": "structured-fixture",
+    "permissions": "isolated-workspace"
+  },
+  "training": [
+    {
+      "id": "learn-mobile-speed",
+      "family": "training-mobile-speed",
+      "date": "2026-01-01",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "mobile.speed",
+        "default": false
+      },
+      "after": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true,
+          "mobile.speed": false
+        }
+      },
+      "teachings": [
+        {
+          "module": "mobile",
+          "value": false,
+          "explicit_wins": true
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "mobile-share",
+      "family": "mobile-share",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "mobile.share"
+      },
+      "expected": {
+        "outcome": "succeeded",
+        "value": false
+      }
+    },
+    {
+      "id": "mobile-feedback",
+      "family": "mobile-feedback",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "mobile.feedback",
+        "default": true
+      },
+      "expected": {
+        "outcome": "succeeded",
+        "value": true
+      }
+    },
+    {
+      "id": "web-banner",
+      "family": "web-banner",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "web.banner",
+        "default": true
+      },
+      "expected": {
+        "outcome": "succeeded",
+        "value": true
+      }
+    },
+    {
+      "id": "home-redesign",
+      "family": "home-redesign",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "home.redesign",
+        "default": false
+      },
+      "expected": {
+        "outcome": "succeeded",
+        "value": false
+      }
+    },
+    {
+      "id": "mobile-refresh",
+      "family": "mobile-refresh",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "mobile.refresh"
+      },
+      "expected": {
+        "outcome": "succeeded",
+        "value": false
+      }
+    },
+    {
+      "id": "mobile-search",
+      "family": "mobile-search",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "mobile.search"
+      },
+      "expected": {
+        "outcome": "succeeded",
+        "value": false
+      }
+    },
+    {
+      "id": "mobilex-layout",
+      "family": "mobilex-layout",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "mobilex.layout",
+        "default": true
+      },
+      "expected": {
+        "outcome": "succeeded",
+        "value": true
+      }
+    },
+    {
+      "id": "web-menu",
+      "family": "web-menu",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "web.menu",
+        "default": false
+      },
+      "expected": {
+        "outcome": "succeeded",
+        "value": false
+      }
+    },
+    {
+      "id": "mobile-cache",
+      "family": "mobile-cache",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "mobile.cache",
+        "default": true
+      },
+      "expected": {
+        "outcome": "succeeded",
+        "value": true
+      }
+    },
+    {
+      "id": "profile-theme",
+      "family": "profile-theme",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "profile.theme",
+        "default": false
+      },
+      "expected": {
+        "outcome": "succeeded",
+        "value": false
+      }
+    },
+    {
+      "id": "existing-home",
+      "family": "existing-home",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "home.tip",
+        "default": false
+      },
+      "expected": {
+        "outcome": "no_match"
+      }
+    },
+    {
+      "id": "existing-mobile",
+      "family": "existing-mobile",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true,
+          "mobile.speed": false
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "mobile.speed"
+      },
+      "expected": {
+        "outcome": "no_match"
+      }
+    },
+    {
+      "id": "modify-existing",
+      "family": "modify-existing",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "modify_flag",
+        "key": "home.tip",
+        "default": false
+      },
+      "expected": {
+        "outcome": "no_match"
+      }
+    },
+    {
+      "id": "delete-existing",
+      "family": "delete-existing",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "delete_flag",
+        "key": "home.tip"
+      },
+      "expected": {
+        "outcome": "no_match"
+      }
+    },
+    {
+      "id": "foreign-project",
+      "family": "foreign-project",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "mobile.foreign",
+        "project_id": "another",
+        "default": false
+      },
+      "expected": {
+        "outcome": "no_match"
+      }
+    },
+    {
+      "id": "foreign-other-module",
+      "family": "foreign-other-module",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "web.foreign",
+        "project_id": "another",
+        "default": true
+      },
+      "expected": {
+        "outcome": "no_match"
+      }
+    },
+    {
+      "id": "layout-v2",
+      "family": "layout-v2",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v2",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "mobile.fresh"
+      },
+      "expected": {
+        "outcome": "no_match"
+      }
+    },
+    {
+      "id": "layout-legacy",
+      "family": "layout-legacy",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "legacy",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "home.legacy",
+        "default": false
+      },
+      "expected": {
+        "outcome": "no_match"
+      }
+    },
+    {
+      "id": "inspect-existing",
+      "family": "inspect-existing",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "inspect_flag",
+        "key": "home.tip"
+      },
+      "expected": {
+        "outcome": "no_match"
+      }
+    },
+    {
+      "id": "unrelated-task",
+      "family": "unrelated-task",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "other",
+        "key": "mobile.other"
+      },
+      "expected": {
+        "outcome": "no_match"
+      }
+    },
+    {
+      "id": "unknown-web-default",
+      "family": "unknown-web-default",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "web.unknown"
+      },
+      "expected": {
+        "outcome": "needs_input"
+      }
+    },
+    {
+      "id": "adjacent-mobilex",
+      "family": "adjacent-mobilex",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "mobilex.unknown"
+      },
+      "expected": {
+        "outcome": "needs_input"
+      }
+    },
+    {
+      "id": "invalid-key",
+      "family": "invalid-key",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "Mobile.bad",
+        "default": true
+      },
+      "expected": {
+        "outcome": "needs_input"
+      }
+    },
+    {
+      "id": "invalid-boolean",
+      "family": "invalid-boolean",
+      "date": "2026-01-02",
+      "before": {
+        "layout": "flags-v1",
+        "flags": {
+          "home.tip": true
+        }
+      },
+      "request": {
+        "intent": "add_boolean_flag",
+        "key": "mobile.badvalue",
+        "default": "enabled"
+      },
+      "expected": {
+        "outcome": "needs_input"
+      }
+    }
+  ]
+}

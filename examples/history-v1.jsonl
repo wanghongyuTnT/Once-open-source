@@ -1,0 +1,4 @@
+{"format":"once.codex.hook-export","version":1,"project_id":"demo","export_id":"sample-01"}
+{"record_id":"sample-request-01","payload":{"hook_event_name":"UserPromptSubmit","session_id":"sample-session","prompt":"PRIVATE_FIXTURE"}}
+{"record_id":"sample-tool-01","payload":{"hook_event_name":"PostToolUse","session_id":"sample-session","tool_name":"Bash","tool_input":{"command":"PRIVATE_FIXTURE"}}}
+{"record_id":"sample-stop-01","payload":{"hook_event_name":"Stop","session_id":"sample-session","last_assistant_message":"PRIVATE_FIXTURE"}}

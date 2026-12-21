@@ -1,0 +1,126 @@
+{
+  "context": {
+    "project_id": "demo",
+    "delivery_id": "delivery-01",
+    "authorized": true
+  },
+  "cases": [
+    {
+      "name": "request",
+      "payload": {
+        "session_id": "demo-session",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "PRIVATE_FIXTURE"
+      },
+      "overrides": {},
+      "expected": {
+        "kind": "request",
+        "tool": null
+      }
+    },
+    {
+      "name": "tool",
+      "payload": {
+        "session_id": "demo-session",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "PRIVATE_FIXTURE"
+        }
+      },
+      "overrides": {},
+      "expected": {
+        "kind": "tool_finished",
+        "tool": "shell"
+      }
+    },
+    {
+      "name": "patch",
+      "payload": {
+        "session_id": "demo-session",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "apply_patch"
+      },
+      "overrides": {},
+      "expected": {
+        "kind": "tool_finished",
+        "tool": "patch"
+      }
+    },
+    {
+      "name": "unknown-tool",
+      "payload": {
+        "session_id": "demo-session",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "unrecognized"
+      },
+      "overrides": {},
+      "expected": {
+        "kind": "tool_finished",
+        "tool": "other"
+      }
+    },
+    {
+      "name": "checkpoint",
+      "payload": {
+        "session_id": "demo-session",
+        "hook_event_name": "Stop",
+        "last_assistant_message": "PRIVATE_FIXTURE"
+      },
+      "overrides": {},
+      "expected": {
+        "kind": "checkpoint",
+        "tool": null
+      }
+    },
+    {
+      "name": "denied",
+      "payload": {
+        "session_id": "demo-session",
+        "hook_event_name": "Stop",
+        "authorized": true
+      },
+      "overrides": {
+        "authorized": false
+      },
+      "expected": {
+        "error": "not_authorized"
+      }
+    },
+    {
+      "name": "bad-context",
+      "payload": {
+        "session_id": "demo-session",
+        "hook_event_name": "Stop"
+      },
+      "overrides": {
+        "delivery_id": ""
+      },
+      "expected": {
+        "error": "invalid_context"
+      }
+    },
+    {
+      "name": "unsupported",
+      "payload": {
+        "session_id": "demo-session",
+        "hook_event_name": "SessionStart"
+      },
+      "overrides": {},
+      "expected": {
+        "error": "unsupported_event"
+      }
+    },
+    {
+      "name": "missing-tool",
+      "payload": {
+        "session_id": "demo-session",
+        "hook_event_name": "PostToolUse"
+      },
+      "overrides": {},
+      "expected": {
+        "error": "invalid_event"
+      }
+    }
+  ]
+}

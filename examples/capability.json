@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "demo.add-flag",
+  "version": 2,
+  "state": "draft",
+  "project_id": "demo",
+  "intent": "add_boolean_flag",
+  "scope": {"layout":"flags-v1","key_pattern":"^[a-z][a-z0-9_]*[.][a-z][a-z0-9_]*$"},
+  "parameters": {"key":{"type":"string","required":true},"default":{"type":"boolean","required":false}},
+  "defaults": [{"module":"mobile","field":"default","value":false,"overridable":true,"source_ref":"lesson-2"}],
+  "reject_if": ["existing_key","different_project","unsupported_layout","intent_mismatch"],
+  "steps": [
+    {"kind":"check","tool_id":"demo.validate_scope"},
+    {"kind":"ask_host","when":"default_unresolved","field":"default"},
+    {"kind":"transform","tool_id":"demo.propose_single_addition"},
+    {"kind":"check","tool_id":"demo.verify_only_one_new_key"},
+    {"kind":"confirm","when":"before_write"}
+  ],
+  "checks":["F01","F02","F03","F04","F05","F06","F07"],
+  "evidence":["fixture-check-1","lesson-2"],
+  "permissions":["preview_only"]
+}

@@ -1,0 +1,21 @@
+{
+  "run_id": "existing-home-A",
+  "host": "local-fixture",
+  "model": "structured-fixture",
+  "permissions": "isolated-workspace",
+  "outcome": "no_match",
+  "trigger": "none",
+  "reason": "existing_key",
+  "privacy_passed": null,
+  "human_minutes": null,
+  "necessary_interventions": null,
+  "rework_interventions": null,
+  "wall_seconds": null,
+  "wait_seconds": null,
+  "model_seconds": null,
+  "input_tokens": null,
+  "cached_tokens": null,
+  "output_tokens": null,
+  "learning_tokens": null,
+  "repair_tokens": null
+}

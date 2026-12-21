@@ -1,0 +1,6 @@
+{
+  "host": "claude-code",
+  "trigger": {"type": "event"},
+  "task": {"kind": "review_tasks"},
+  "ttl_seconds": 3600
+}

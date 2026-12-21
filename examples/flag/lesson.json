@@ -1,0 +1,8 @@
+{
+  "project": "demo",
+  "layout": "flags-v1",
+  "before": {"home.tip": true},
+  "after": {"home.tip": true, "mobile.speed": false},
+  "check": {"passed": true, "source": "fixture-check-1"},
+  "teaching": {"module": "mobile", "default": false, "source": "lesson-2"}
+}

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Once · 管理台</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"><span></span></div>
+        <div><strong>Once</strong><small>研发经验管理台</small></div>
+      </div>
+      <div class="project-switch">
+        <span class="overline">当前项目</span>
+        <strong id="side-project">连接中</strong>
+        <span id="side-mode" class="muted-light">正在读取项目授权</span>
+      </div>
+      <nav aria-label="管理台导航">
+        <button type="button" data-view="overview"><span class="nav-icon overview-icon"></span>总览</button>
+        <button type="button" data-view="capabilities" class="selected"><span class="nav-icon capability-icon"></span>能力库<span id="nav-capabilities" class="nav-count"></span></button>
+        <button type="button" data-view="discovery"><span class="nav-icon discovery-icon"></span>发现<span id="nav-discovery" class="nav-count"></span></button>
+        <button type="button" data-view="executions"><span class="nav-icon runs-icon"></span>执行历史</button>
+        <button type="button" data-view="scheduling"><span class="nav-icon schedule-icon"></span>自动化任务</button>
+        <button type="button" data-view="data"><span class="nav-icon data-icon"></span>数据与授权</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="connection"><span id="connection-dot" class="status-dot pending"></span><span id="connection-text">连接中</span></div>
+        <small>本地管理台 · 随时关闭</small>
+      </div>
+    </aside>
+    <div class="shell">
+      <header class="topbar">
+        <div class="breadcrumb"><span>工作区</span><span class="separator">/</span><strong id="current-view">能力库</strong></div>
+        <div class="top-actions"><span id="last-refresh"></span><button id="refresh" class="button subtle" type="button">刷新数据</button></div>
+      </header>
+      <main id="screen" aria-live="polite">
+        <div class="empty-card">正在读取本地数据…</div>
+      </main>
+    </div>
+  </div>
+  <dialog id="confirm-dialog">
+    <div class="dialog-content">
+      <h2 id="dialog-title">确认操作</h2>
+      <p id="dialog-message"></p>
+      <div class="dialog-actions">
+        <button id="dialog-cancel" class="button subtle" type="button">取消</button>
+        <button id="dialog-confirm" class="button primary" type="button">确认</button>
+      </div>
+    </div>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

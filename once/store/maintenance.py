@@ -20,7 +20,7 @@ from once.store.queue import EventQueue, loss_name
 from once.store.scheduled import reference
 
 
-DATA_TABLES = ("workflow_observations", "workflow_turns", "workflows", "procedure_observations", "procedures", "daily_turns", "daily_projects", "scheduled_tasks", "schedules", "corrections", "run_steps", "runs", "execution_grants",
+DATA_TABLES = ("workflow_reuse", "workflow_observations", "workflow_turns", "workflows", "procedure_observations", "procedures", "daily_turns", "daily_projects", "scheduled_tasks", "schedules", "corrections", "run_steps", "runs", "execution_grants",
                "validations", "validation_runs", "versions", "capabilities", "task_events", "tasks",
                "evidence", "pending_events", "events", "capture_gaps", "history_imports")
 
@@ -86,6 +86,7 @@ def _delete_expired(connection, policy, cutoff, now):
             removed_sessions[row["session_ref"]] += row["n"]
     removed = {}
     observations_before = connection.execute("SELECT count(*) FROM workflow_observations WHERE project_id = ?", (project,)).fetchone()[0]
+    reuse_before = connection.execute("SELECT count(*) FROM workflow_reuse WHERE project_id = ?", (project,)).fetchone()[0]
     removed["workflow_turns"] = connection.execute("DELETE FROM workflow_turns WHERE project_id = ? AND started_at < ?",
                                                   (project, timestamp(now - timedelta(hours=2)))).rowcount
     removed["workflows"] = connection.execute("DELETE FROM workflows WHERE project_id = ? AND last_seen < ?",
@@ -107,6 +108,7 @@ def _delete_expired(connection, policy, cutoff, now):
                                             (project, cutoff)).rowcount
     removed["workflows"] += workflow_count - connection.execute("SELECT count(*) FROM workflows WHERE project_id = ?", (project,)).fetchone()[0]
     removed["workflow_observations"] = observations_before - connection.execute("SELECT count(*) FROM workflow_observations WHERE project_id = ?", (project,)).fetchone()[0]
+    removed["workflow_reuse"] = reuse_before - connection.execute("SELECT count(*) FROM workflow_reuse WHERE project_id = ?", (project,)).fetchone()[0]
     removed["procedures"] += connection.execute("""DELETE FROM procedures WHERE project_id = ?
                  AND NOT EXISTS (SELECT 1 FROM events e WHERE e.project_id = procedures.project_id
                                  AND e.event_id = procedures.source_event_ref)""", (project,)).rowcount
@@ -223,6 +225,7 @@ class MaintenanceService:
         last = [connection.execute("SELECT coalesce(max(sequence),0) FROM events WHERE project_id = ?", (project,)).fetchone()[0],
                 connection.execute("SELECT coalesce(max(queue_id),0) FROM pending_events WHERE project_id = ?", (project,)).fetchone()[0]]
         mutable_views = (
+            ("workflow_reuse", "request_id, plan_json", "request_id"),
             ("workflow_observations", "event_id, tool_kind, failed", "event_id"),
             ("workflow_turns", "request_id, started_at, proposal_json, proposal_fingerprint", "request_id"),
             ("workflows", "workflow_id, revision, state", "workflow_id"),

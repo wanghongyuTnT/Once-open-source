@@ -64,13 +64,38 @@ def submission(model, request):
                    "--request-id", evidence["request_id"], body=proposal)
 
 
+def reuse_command(model, request, action):
+    plan = None
+    for value in strings(request):
+        prefix = '{"state": "planned", "ticket":'
+        if prefix in value:
+            try:
+                plan = json.JSONDecoder().raw_decode(value[value.index(prefix):])[0]
+                break
+            except ValueError:
+                continue
+    if plan is not None:
+        model.reuse_plan = plan
+    plan = model.reuse_plan
+    body = {"ticket": plan["ticket"]}
+    if action == "confirm":
+        body.update(approved=True, preconditions=plan["workflow"]["preconditions"])
+    return command(model.plugin_path, "workflow-reuse", action, "--workspace", str(model.workspace),
+                   "--request-id", model.workflow_packet["request_id"], body=body)
+
+
 class WorkflowCodexFixture(DailyCodexFixture):
     def output_item(self, request, number):
         model = self.server
         if model.first:
             model.workflow_packet = packet(request)
+            model.reuse_plan = None
         if model.command_index < len(model.commands) and model.commands[model.command_index].get("cmd") == "SUBMIT_WORKFLOW":
             model.commands[model.command_index] = {"cmd": submission(model, request)}
+        if model.command_index < len(model.commands):
+            payload = model.commands[model.command_index].get("cmd", "")
+            if payload.startswith("WORKFLOW_REUSE_"):
+                model.commands[model.command_index] = {"cmd": reuse_command(model, request, payload.removeprefix("WORKFLOW_REUSE_"))}
         return super().output_item(request, number)
 
 
@@ -79,10 +104,15 @@ class WorkflowClaudeFixture(DailyClaudeFixture):
         model = self.server
         if model.first and any(tool.get("name") == "Bash" for tool in request.get("tools", [])):
             model.workflow_packet = packet(request)
+            model.reuse_plan = None
         model.workflow_skill_seen = getattr(model, "workflow_skill_seen", False) or (
             "项目研发经验" in json.dumps(request, ensure_ascii=False))
         if model.index < len(model.commands) and model.commands[model.index][0] == "SUBMIT_WORKFLOW":
             model.commands[model.index] = (submission(model, request), "staged")
+        if model.index < len(model.commands):
+            payload, marker = model.commands[model.index]
+            if isinstance(payload, str) and payload.startswith("WORKFLOW_REUSE_"):
+                model.commands[model.index] = (reuse_command(model, request, payload.removeprefix("WORKFLOW_REUSE_")), marker)
         return super().output_block(request, number)
 
 
@@ -94,9 +124,8 @@ def edit_script(anchor, field, expression, value, expected):
     source = ("from pathlib import Path; p=Path(" + repr(anchor) + "); s=p.read_text(); "
               "before=" + repr("def " + field + "(value):\n    return value\n") + "; "
               "assert before in s; p.write_text(s.replace(before, " + repr("def " + field + "(value):\n    return " + expression + "\n") + ")); "
-              "t=Path('tests/test_validation.py'); t.write_text(t.read_text() + " +
-              repr("\n    def test_" + field + "(self):\n        self.assertEqual(validation." + field + "(" +
-                   repr(value) + "), " + repr(expected) + ")\n") + "); print('changed')")
+              "import validation; assert validation." + field + "(" + repr(value) + ") == " + repr(expected) +
+              "; print('changed')")
     return python_command(source)
 
 
@@ -123,6 +152,12 @@ def task(model, *, field, expression, value, expected, learn, use_memory=False, 
                                   "--request-id", current["request_id"]), "observed"), ("SUBMIT_WORKFLOW", "staged")])
     if skill:
         commands.insert(0, ({"name": "Skill", "input": {"skill": "once:once-workflows"}}, None))
+    if use_memory and not correction:
+        position = len(inspection_paths) + int(skill)
+        plan = command(model.plugin_path, "workflow-reuse", "plan", "--workspace", str(model.workspace),
+                       "--request-id", current["request_id"])
+        commands[position:position] = [(plan, "planned"), ("WORKFLOW_REUSE_confirm", "confirmed")]
+        commands.append(("WORKFLOW_REUSE_verify", "checks_verified"))
     return commands
 
 
@@ -131,10 +166,15 @@ def run(root, codex_model, claude_model):
     data.mkdir(mode=0o700)
     work.mkdir()
     (work / "tests").mkdir()
-    (work / "validation.py").write_text("def normalize_name(value):\n    return value\n\ndef normalize_region(value):\n    return value\n\ndef normalize_label(value):\n    return value\n")
+    fields = ("name", "region", "label", "title")
+    (work / "validation.py").write_text("\n".join(f"def normalize_{field}(value):\n    return value\n" for field in fields))
     (work / "tests" / "test_validation.py").write_text(
         "import unittest\nimport validation\n\nclass TestValidation(unittest.TestCase):\n"
-        "    def test_baseline(self):\n        self.assertEqual(validation.normalize_name('a'), 'a')\n")
+        "    def test_baseline(self):\n        self.assertEqual(validation.normalize_name('a'), 'a')\n"
+        "    def test_normalization_is_idempotent(self):\n"
+        "        for field in ('name', 'region', 'label', 'title'):\n"
+        "            function = getattr(validation, 'normalize_' + field)\n"
+        "            self.assertEqual(function(function(' A ')), function(' A '))\n")
     codex, claude, codex_plugin, claude_plugin = install_hosts(root, data, work, codex_model, claude_model)
     codex.env["ONCE_LOCAL_SEMANTIC_RECALL"] = "1"
     claude.env["ONCE_LOCAL_SEMANTIC_RECALL"] = "1"
@@ -165,11 +205,13 @@ def run(root, codex_model, claude_model):
                 factory=lambda _: task(codex_model, field="normalize_label", expression="value.upper()", value="ok",
                                        expected="OK", learn=False, use_memory=True))
     assert codex_model.workflow_packet["workflows"][0]["revision"] == 2
-    assert len(codex_model.commands) == 4 and "tests/test_validation.py" in codex_model.commands[1]["cmd"]
+    assert len(codex_model.commands) == 7 and "tests/test_validation.py" in codex_model.commands[1]["cmd"]
     source = (work / "validation.py").read_text()
     assert all(expression in source for expression in ("value.strip()", "value.lower()", "value.upper()"))
     assert len(service.list(workspace=work)["workflows"]) == 1
-    claude_turn(claude, claude_model, work, "Fix input checking for labels.")
+    claude_turn(claude, claude_model, work, "Fix input checking by trimming titles.",
+                factory=lambda _: task(claude_model, field="normalize_title", expression="value.strip()", value=" a ",
+                                       expected="a", learn=False, use_memory=True, skill=True))
     assert claude_model.workflow_packet["workflows"][0]["revision"] == 2
     claude_turn(claude, claude_model, work, "请说明如何修复输入验证。")
     assert claude_model.workflow_packet is None
@@ -178,8 +220,8 @@ def run(root, codex_model, claude_model):
     return {"codex": codex.run("--version").strip(), "claude": claude.run(["--version"], claude.root).strip(),
             "model": "loopback_fixture", "ordinary_request_learning": True, "verified_multistep_candidate": True,
             "codex_to_claude": True, "claude_native_skill_invoked": True, "explicit_correction_revision": 2,
-            "claude_to_codex": True, "corrected_inspection_reused": True, "distinct_tasks_completed": 3, "unrelated_prompt_silent": True,
-            "actual_project_test_runs": 3, "source_provenance_distinguished": True,
+            "claude_to_codex": True, "corrected_inspection_reused": True, "distinct_tasks_completed": 4, "unrelated_prompt_silent": True,
+            "actual_project_test_runs": 4, "source_provenance_distinguished": True, "guarded_reuse_in_both_hosts": True,
             "chinese_and_english_aliases_recalled_in_native_hooks": True, "informational_prompt_silent": True}
 
 

@@ -118,3 +118,14 @@ python3 -m once --data-dir "$HOME/.local/share/once/data" workflow-recall "Fix i
 Natural queries rank direct topic coverage first, then the longest matching direct phrase and optional concept coverage. The most recent applicable workflow wins a tie. The CLI returns up to three records and also accepts an exact workflow ID. To enable the built-in concept dictionary in native hooks, launch your host with `ONCE_LOCAL_SEMANTIC_RECALL=1`. The dictionary covers a limited set of bilingual engineering concepts and runs locally. Explicit corrections use direct topic matches.
 
 Native workflow and check suggestions share a 2,048 UTF-8 byte budget. When a workflow is too large for its 1,536-byte share, the host receives a workflow ID and revision for on-demand lookup. CLI results include full evidence references. Existing project authorization and evidence requirements apply to each lookup.
+
+## Guarded workflow reuse
+
+When the current development request matches a saved workflow, `once-workflows` can plan it before editing. Use the active request ID from the hook and the actual project root with each `workflow-reuse <action> --request-id <ID> --workspace <root>` command.
+
+1. `plan` binds the top match, workflow revision, project root and recorded file anchors to a ticket. Every remembered edit needs a file anchor.
+2. `confirm` receives JSON on stdin with the `ticket`, `approved: true` and the complete `preconditions` list. The host verifies the conditions and confirms that the current request authorizes the work. It asks the user when the scope needs clarification. Changed anchors require a new plan.
+3. The host makes the authorized edits to the planned files and runs the remembered checks in order. `verify` takes JSON with `ticket` and returns `checks_verified` only when fresh check observations agree with the current anchored file state. The receipt covers the recorded anchors and observed checks.
+4. `cancel` takes JSON with `ticket` and closes the plan. Existing edits stay in the workspace for host and user review. Ending or disabling the turn invalidates its plan.
+
+After upgrading from 0.8.0, run `python3 -m once --data-dir <directory> migrate` before updating the host plugin. `doctor` reports whether the local schema requires migration.

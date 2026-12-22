@@ -66,6 +66,10 @@ def _parser() -> argparse.ArgumentParser:
         elif name in ("workflow-pause", "workflow-resume"):
             workflow.add_argument("workflow_id")
             workflow.add_argument("--expected-revision", required=True, type=int)
+    guarded = commands.add_parser("workflow-reuse")
+    guarded.add_argument("action", choices=("plan", "confirm", "verify", "cancel"))
+    guarded.add_argument("--workspace", default=".")
+    guarded.add_argument("--request-id", required=True)
     recall = commands.add_parser("recall")
     recall.add_argument("query")
     recall.add_argument("--workspace", default=".")
@@ -329,6 +333,9 @@ def _run(args) -> dict | list:
             return service.evidence(workspace=args.workspace, request_id=args.request_id)
         if args.command == "workflow-submit":
             return service.submit(workspace=args.workspace, request_id=args.request_id, proposal=_read_json("invalid_proposal"))
+        if args.command == "workflow-reuse":
+            body = None if args.action == "plan" else _read_json("invalid_reuse_request")
+            return service.reuse(workspace=args.workspace, request_id=args.request_id, action=args.action, body=body)
         return service.set_enabled(workspace=args.workspace, workflow_id=args.workflow_id,
                                    enabled=args.command == "workflow-resume", revision=args.expected_revision)
     if args.command in ("recall", "procedures", "procedure-pause", "procedure-resume"):

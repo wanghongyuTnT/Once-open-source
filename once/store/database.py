@@ -306,6 +306,14 @@ _MIGRATIONS = (
             FOREIGN KEY(project_id,request_id) REFERENCES events(project_id,event_id) ON DELETE CASCADE
         )""",
     ),
+    (
+        """CREATE TABLE workflow_reuse (
+            project_id TEXT NOT NULL, request_id TEXT NOT NULL, workflow_id TEXT NOT NULL,
+            revision INTEGER NOT NULL, plan_json TEXT,
+            PRIMARY KEY(project_id, request_id),
+            FOREIGN KEY(project_id, request_id) REFERENCES workflow_turns(project_id, request_id) ON DELETE CASCADE
+        )""",
+    ),
 )
 
 

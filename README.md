@@ -14,7 +14,7 @@ Once 是一款面向日常编码 Agent 的本地插件。它在已授权的项�
 - Host-assisted multi-step development workflow learning, recall, and explicit correction.
 - Local task scheduling, build diagnosis and bug reproduction assistance.
 
-当前 0.8.0 是实验性版本，自动学习及受控写入的端到端示例覆盖项目根目录 `flags.json` 中单键布尔实验新增。日常工程检查经验支持固定命令目录及相关中英文请求的自动召回。通用多步经验支持修复、实现、重构及代码变更等开发意图，使用宿主归纳与实际成功检查形成项目内建议。
+当前 0.9.0 是实验性版本，自动学习及受控写入的端到端示例覆盖项目根目录 `flags.json` 中单键布尔实验新增。日常工程检查经验支持固定命令目录及相关中英文请求的自动召回。通用多步经验支持修复、实现、重构及代码变更等开发意图，使用宿主归纳与实际成功检查形成项目内建议。
 
 ## Quick start
 
@@ -63,6 +63,10 @@ The native integration probe verifies three distinct synthetic coding tasks, two
 ### Bilingual workflow recall
 
 Natural queries rank workflows by matching topics. Use `workflow-recall <workflow_id>` for a specific record. Add `--semantic` to a natural query to try the built-in Chinese and English concept dictionary, or set `ONCE_LOCAL_SEMANTIC_RECALL=1` in the environment that launches Codex or Claude Code to enable it for native hooks. See [workflow recall options](docs/usage.md#workflow-recall-options).
+
+### Reuse a matched workflow
+
+The native `once-workflows` Skill can plan a matched workflow for the current request, check its preconditions before edits, and verify fresh checks afterward. The host edits using its usual permissions. See [guarded workflow reuse](docs/usage.md#guarded-workflow-reuse).
 
 ## Try the project
 

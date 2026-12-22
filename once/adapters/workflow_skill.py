@@ -12,6 +12,14 @@ description: Learn repeatable multi-step coding workflows from the current verif
 
 CLI 使用本插件 `../../scripts/once`（相对于本 SKILL.md，使用实际绝对路径）。
 
+## 复用已召回的工作流
+
+当前回合有匹配且属于常规开发任务时，先调用 `workflow-reuse plan --request-id <请求ID> --workspace <项目根目录>`。检查实际项目内容和返回的全部前置条件。用户当前请求已明确授权对应改动时可沿用这份授权，否则应先确认范围。满足条件后，在首次编辑前调用 `workflow-reuse confirm`，通过 stdin 提交 `{"ticket":"<plan 返回值>","approved":true,"preconditions":["<已核对的条件>"]}`。每条命令都携带同一请求 ID 和项目根目录。
+
+使用宿主自己的编辑工具与权限。复用时仅编辑计划标明的文件，然后按顺序运行检查。调用 `workflow-reuse verify` 并通过 stdin 提交 `{"ticket":"<plan 返回值>"}`，核对已观察到的新检查。若用户中断、审批失败或工作区情况超出计划，停止按经验执行。`workflow-reuse cancel` 接收相同的 ticket 结构。已发生的编辑由宿主向用户说明，避免覆写用户的并行修改。`checks_verified` 只证明已记录的检查及范围内文件状态。
+
+## 学习当前回合
+
 1. 如果 context 包含 workflow，核对当前需求、前置条件、文件及配置。若提供 workflow_ref，用其中的 workflow_id 调用 `workflow-recall <workflow_id> --workspace <实际项目根目录>` 并核对修订。使用普通工具及权限完成当前工作。
 2. 完成后调用 `workflow-evidence --workspace <实际项目根目录> --request-id <context中的请求ID>`。只使用返回的 event_id，避免推断缺失事件。check 的 result 必须为 host_success 或 reported_success。
 3. 在一次 CLI 的 stdin 提交精简 JSON，调用 `workflow-submit --workspace <实际项目根目录> --request-id <请求ID>`。比如下面的结构（引用需要替换为本次真实观察的 ID）。

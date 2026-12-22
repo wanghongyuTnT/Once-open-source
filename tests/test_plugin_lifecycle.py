@@ -57,7 +57,7 @@ class PluginLifecycleTest(unittest.TestCase):
         database = self.data / "once.sqlite3"
         connection = sqlite3.connect(database)
         try:
-            for table in ("workflow_observations", "workflow_turns", "workflows"):
+            for table in ("workflow_reuse", "workflow_observations", "workflow_turns", "workflows"):
                 connection.execute(f"DROP TABLE {table}")
             connection.execute("PRAGMA user_version = 11")
             connection.commit()

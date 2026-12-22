@@ -68,6 +68,64 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.submit(request, draft)["state"], "staged")
         self.hook("Stop", **opts)
 
+    def test_guarded_reuse_checks_baseline_approval_and_fresh_check(self):
+        self.learn_topics("training", ["validation"])
+        opts = {"session": "reuse"}
+        request = self.hook("UserPromptSubmit", prompt="Fix validation again", **opts)["event_id"]
+        call = {"workspace": self.work, "request_id": request}
+        plan = self.service.reuse(**call, action="plan")
+        self.assertEqual(plan["state"], "planned")
+        ticket = plan["ticket"]
+        self.assertEqual(self.service.reuse(**call, action="confirm", body={"ticket": ticket,
+                         "preconditions": [], "approved": True})["error"], "approval_required")
+        path = self.work / "source.py"
+        path.write_text("value = 2\n")
+        approval = {"ticket": ticket, "preconditions": ["existing_tests"], "approved": True}
+        self.assertEqual(self.service.reuse(**call, action="confirm", body=approval)["error"], "workspace_changed")
+        plan = self.service.reuse(**call, action="plan")
+        approval["ticket"] = plan["ticket"]
+        self.assertEqual(self.service.reuse(**call, action="confirm", body=approval)["state"], "confirmed")
+        self.assertEqual(self.service.reuse(**call, action="verify", body={"ticket": plan["ticket"]})["error"],
+                         "checks_unverified")
+        path.write_text("value = 3\n")
+        self.hook("PostToolUse", command="python3 -m unittest discover -s tests -q",
+                  response="Ran 2 tests in 0.001s\nOK", **opts)
+        path.write_text("value = 4\n")
+        self.assertEqual(self.service.reuse(**call, action="verify", body={"ticket": plan["ticket"]})["error"],
+                         "checks_unverified")
+        self.hook("PostToolUse", command="python3 -m unittest discover -s tests -q",
+                  response="Ran 2 tests in 0.001s\nOK", **opts)
+        self.assertEqual(self.service.reuse(**call, action="verify", body={"ticket": plan["ticket"]})["state"],
+                         "checks_verified")
+        self.hook("Stop", **opts)
+        self.assertEqual(self.service.reuse(**call, action="plan")["error"], "unavailable_request")
+
+    def test_guarded_reuse_cancel_closes_the_turn_plan(self):
+        self.learn_topics("training", ["validation"])
+        request = self.hook("UserPromptSubmit", host="claude-code", session="reuse",
+                            prompt="Fix validation again")["event_id"]
+        call = {"workspace": self.work, "request_id": request}
+        plan = self.service.reuse(**call, action="plan")
+        body = {"ticket": plan["ticket"]}
+        self.assertEqual(self.service.reuse(**call, action="cancel", body=body)["state"], "cancelled")
+        self.assertEqual(self.service.reuse(**call, action="plan")["error"], "reuse_closed")
+
+    def test_guarded_reuse_rejects_paused_revision_and_unmatched_turn(self):
+        self.learn_topics("training", ["validation"])
+        unmatched = self.hook("UserPromptSubmit", session="other", prompt="Fix pagination")["event_id"]
+        self.assertEqual(self.service.reuse(workspace=self.work, request_id=unmatched, action="plan")["error"],
+                         "no_selected_workflow")
+        request = self.hook("UserPromptSubmit", session="candidate", prompt="Fix validation")["event_id"]
+        call = {"workspace": self.work, "request_id": request}
+        plan = self.service.reuse(**call, action="plan")
+        item = plan["workflow"]
+        self.assertEqual(self.service.set_enabled(workspace=self.work, workflow_id=item["workflow_id"],
+                                                 revision=item["revision"], enabled=False)["state"], "paused")
+        approval = {"ticket": plan["ticket"], "preconditions": item["preconditions"], "approved": True}
+        self.assertEqual(self.service.reuse(**call, action="confirm", body=approval)["error"], "stale_workflow")
+        self.assertEqual(self.service.reuse(**call, action="cancel", body={"ticket": plan["ticket"]})["state"],
+                         "cancelled")
+
     def test_direct_topics_beat_newer_partial_matches_and_id_lookup_is_exact(self):
         self.learn_topics("older", ["validation", "pagination"])
         self.learn_topics("newer", ["validation"])

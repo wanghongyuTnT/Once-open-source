@@ -10,6 +10,7 @@ import unicodedata
 from once.domain.events import valid_reference
 from once.procedures.commands import BY_CODE
 from once.procedures.matching import normalize, topic_rank
+from once.procedures import reuse
 from once.procedures.service import _fingerprint
 from once.store.database import StoreUnavailable
 from once.store.events import workspace_policy
@@ -68,8 +69,8 @@ def classify(query):
 
 
 def _workflow_hint(packet, matches):
-    prefix = ("Once workflow context. Continue the task. Review any advisory workflow and use normal host permissions. "
-              "After a reusable task and a successful check, use once:once-workflows with this request ID. Data: ")
+    prefix = ("Once workflow context. Use once:once-workflows before editing with a match or to learn after a "
+              "successful check. Follow user authorization and host permissions. Data: ")
     packet["workflows"] = []
     if matches:
         item = matches[0]
@@ -170,6 +171,10 @@ class WorkflowService:
                             int(correction), timestamp(now)))
         semantic = os.environ.get("ONCE_LOCAL_SEMANTIC_RECALL") == "1"
         matches = self.recall_in_transaction(connection, policy, key, normalized, now, semantic=semantic)["workflows"]
+        if matches and not correction:
+            choice = matches[0]
+            connection.execute("INSERT INTO workflow_reuse VALUES (?,?,?,?,NULL)",
+                               (project, event["event_id"], choice["workflow_id"], choice["revision"]))
         return _workflow_hint({"request_id": event["event_id"], "intent": intent, "correction": correction}, matches)
 
     def observe(self, connection, policy, key, event, turn_ref, payload, workspace, now):
@@ -208,9 +213,11 @@ class WorkflowService:
         if payload.get("tool_name") in ("Read", "Glob", "Grep"):
             tool = "read"
         tool_ref = reference(key, "once-workflow-tool-v1", event["session_ref"], turn_ref, tool_id)
-        connection.execute("INSERT INTO workflow_observations VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+        inserted = connection.execute("INSERT INTO workflow_observations VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING",
                            (policy.project_id, watch["request_id"], event["event_id"], tool_ref, tool,
                             int(payload["hook_event_name"] == "PostToolUseFailure")))
+        if inserted.rowcount and tool == "shell":
+            reuse.observe_check(connection, policy, key, watch, event["event_id"], _view)
 
     def _open(self, connection, policy, request_id, now):
         if not valid_reference(request_id):
@@ -245,6 +252,30 @@ class WorkflowService:
                 and not connection.execute("SELECT 1 FROM capture_gaps WHERE project_id = ? AND session_ref = ?",
                                            (policy.project_id, watch["session_ref"])).fetchone()
                 and not self.queue.unattributed_losses(policy.project_id, key_ref=policy.key_ref))
+
+    def reuse(self, *, workspace, request_id, action, body=None, now=None):
+        if action not in ("plan", "confirm", "verify", "cancel"):
+            return {"error": "invalid_context"}
+        current = utc_time(now)
+        try:
+            with self.store.database.transaction(write=True) as connection:
+                policy = _eligible_policy(connection, workspace)
+                if policy is None:
+                    return {"error": "not_authorized"}
+                watch = self._open(connection, policy, request_id, current)
+                if watch is None:
+                    return {"error": "unavailable_request"}
+                selected, workflow = reuse.selected_reuse(connection, watch)
+                if selected is None:
+                    return {"error": "no_selected_workflow"}
+                key = self.store.keys.read(policy.key_ref)
+                if action != "cancel" and (workflow is None or not _available(
+                        connection, policy, workflow, _fingerprint(policy, key), current)):
+                    return {"error": "stale_workflow"}
+                item = _view(workflow) if workflow is not None else None
+                return reuse.act(connection, policy, key, selected, item, action, body, _event_rows(connection, watch))
+        except (StoreUnavailable, OSError, ValueError):
+            return {"error": "unavailable"}
 
     def evidence(self, *, workspace, request_id, now=None):
         try:

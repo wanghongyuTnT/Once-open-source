@@ -62,7 +62,7 @@ def _parser() -> argparse.ArgumentParser:
     disable_daily = commands.add_parser("disable-daily")
     disable_daily.add_argument("project")
     disable_daily.add_argument("--workspace", required=True)
-    for name in ("workflow-evidence", "workflow-submit", "workflow-recall", "workflows", "workflow-pause", "workflow-resume"):
+    for name in ("workflow-evidence", "workflow-submit", "workflow-recall", "workflows", "workflow-pause", "workflow-resume", "workflow-remove"):
         workflow = commands.add_parser(name)
         workflow.add_argument("--workspace", default=".")
         if name in ("workflow-evidence", "workflow-submit"):
@@ -70,7 +70,7 @@ def _parser() -> argparse.ArgumentParser:
         elif name == "workflow-recall":
             workflow.add_argument("query")
             workflow.add_argument("--semantic", action="store_true", help="启用内置中英文概念词表")
-        elif name in ("workflow-pause", "workflow-resume"):
+        elif name in ("workflow-pause", "workflow-resume", "workflow-remove"):
             workflow.add_argument("workflow_id")
             workflow.add_argument("--expected-revision", required=True, type=int)
     guarded = commands.add_parser("workflow-reuse")
@@ -407,6 +407,8 @@ def _run(args) -> dict | list:
             return service.import_workflows(workspace=args.workspace, bundle=_read_json("invalid_bundle"))
         if args.command == "workflow-drafts":
             return service.imported_workflows(workspace=args.workspace)
+        if args.command == "workflow-remove":
+            return service.remove(workspace=args.workspace, workflow_id=args.workflow_id, revision=args.expected_revision)
         return service.set_enabled(workspace=args.workspace, workflow_id=args.workflow_id,
                                    enabled=args.command == "workflow-resume", revision=args.expected_revision)
     if args.command in ("recall", "procedures", "procedure-pause", "procedure-resume"):

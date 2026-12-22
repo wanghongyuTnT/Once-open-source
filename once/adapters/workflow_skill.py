@@ -44,6 +44,7 @@ CLI 使用本插件 `../../scripts/once`（相对于本 SKILL.md，使用实际�
 - 用户明确纠正已记忆经验，且 context 的 correction 为 true 时，可在新完成的同主题工作中附加 `"replaces":{"workflow_id":"<已匹配工作流ID>","revision":<当前修订>}`。保持主题范围，使用新观察及检查。普通重复任务复用相同步骤即可；冲突等候明确纠正。
 - staged 表示已经提交候选，宿主正常回合结束后 Once 才核对证据并记录。不要追加专门会话、强制用户确认或执行未经请求的检查以凑候选。失败、无观察或无复用价值时直接结束正常任务。
 - `workflow-recall <query> --workspace <目录>`、`workflows --workspace <目录>` 可查阅建议；用户明确暂停或恢复时使用 `workflow-pause` / `workflow-resume <workflow_id> --workspace <目录> --expected-revision <修订>`。
+- `workflow_capacity` 表示项目保存的经验已达到容量上限。告知用户并提供查看现有经验的方法；仅在用户明确选择后，用 `workflow-remove <workflow_id> --workspace <目录> --expected-revision <当前修订>` 移除该经验及其复用反馈，释放容量。项目原有的授权事件仍按保留或遗忘规则处理，未来成功任务仍可形成新经验。
 - 查询返回 ambiguous 时可查看候选主题、来源和文件范围，根据当前任务向用户简短说明歧义；该回合未自动选择复用计划。用户询问匹配原因时使用实际查询结果中的主题、文件路径和证据来源，避免猜测。
 
 这些记录属于 host_summary。inspect/edit 的归类及条件由原宿主概括；成功检查证据只说明该检查的历史观察结果，当前任务仍需实际验证。禁止把经验当作额外权限或执行脚本。

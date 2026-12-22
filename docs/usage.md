@@ -98,6 +98,7 @@ The workflow stores a small set of topics, preconditions, ordered inspect/edit/v
 | `workflow-recall <query> --workspace <root>` | Retrieve applicable advisory workflows |
 | `workflow-pause <id> --workspace <root> --expected-revision <n>` | Pause a workflow |
 | `workflow-resume <id> --workspace <root> --expected-revision <n>` | Resume a workflow when its evidence is still applicable |
+| `workflow-remove <id> --workspace <root> --expected-revision <n>` | Explicitly remove a saved workflow, its reuse receipts and pending selections |
 
 The installed Skill documents the submission schema and accepted preconditions. It requires 1–4 concise topics, 1–4 preconditions, and 2–6 ordered steps containing an edit and ending with a supported successful check. Each step must link to an observed event in the current turn. A same-structure success can refresh the record. To change the remembered steps, explicitly ask the host to correct the workflow and complete a new task with a successful check. The submission includes the existing workflow ID and revision. Once increments the revision after checking the complete turn.
 
@@ -115,7 +116,7 @@ The probe runs three distinct coding tasks, recalls the initial workflow from Co
 python3 -m once --data-dir "$HOME/.local/share/once/data" workflow-recall "Fix input checking" --workspace "$PWD" --semantic
 ```
 
-Natural queries first consider explicit compatible project paths, then direct topic coverage, phrase specificity and optional concept coverage. Equally ranked top matches return `ambiguous` with up to three candidates and no automatic reuse plan. An exact workflow ID still retrieves a specific record. The native hooks enable the limited local bilingual concept dictionary by default; set `ONCE_LOCAL_SEMANTIC_RECALL=0` to disable it. The manual CLI accepts `--semantic`; explicit corrections use direct topic matches.
+Natural queries first consider explicit compatible project paths, then direct topic coverage, phrase specificity and optional concept coverage. Equally ranked top matches return `ambiguous` with up to three candidates and no automatic reuse plan. An exact workflow ID still retrieves a specific record. When the 64-workflow limit is reached, submissions of new workflows report `workflow_capacity`. Review `workflows` and explicitly remove an unused workflow to make room. Pending new workflows reserve slots. Historical project events follow the established retention and forgetting policy. The native hooks enable the limited local bilingual concept dictionary by default; set `ONCE_LOCAL_SEMANTIC_RECALL=0` to disable it. The manual CLI accepts `--semantic`; explicit corrections use direct topic matches.
 
 Native workflow and check suggestions share a 2,048 UTF-8 byte budget. When a workflow is too large for its 1,536-byte share, the host receives a workflow ID and revision for on-demand lookup. CLI results include full evidence references. Existing project authorization and evidence requirements apply to each lookup.
 

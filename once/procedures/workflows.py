@@ -127,6 +127,15 @@ def _shape(document):
              for step in document["steps"]])
 
 
+def _workflow_id(key, document):
+    return reference(key, "once-workflow-v1", document["intent"], document["topics"])
+
+
+def _staged(connection, project):
+    return connection.execute("SELECT request_id, proposal_json, started_at, consent_version FROM workflow_turns WHERE project_id = ? AND proposal_json IS NOT NULL",
+                              (project,))
+
+
 def _valid_topics(topics):
     return (type(topics) is list and 1 <= len(topics) <= 4
             and all(type(word) is str and _TOPIC.fullmatch(word) and word not in _GENERIC
@@ -402,7 +411,7 @@ class WorkflowService:
         document = {"intent": intent, "topics": sorted(topics), "preconditions": conditions,
                     "steps": normalized, "replaces": replacement}
         if replacement is None:
-            workflow_id = reference(key, "once-workflow-v1", intent, document["topics"])
+            workflow_id = _workflow_id(key, document)
             old = connection.execute("SELECT * FROM workflows WHERE project_id = ? AND workflow_id = ?",
                                      (policy.project_id, workflow_id)).fetchone()
             if old is not None and _shape(_view(old)) != _shape(document):
@@ -415,10 +424,29 @@ class WorkflowService:
                 policy = _eligible_policy(connection, workspace)
                 if policy is None:
                     return {"error": "not_authorized"}
-                watch = self._open(connection, policy, request_id, utc_time(now))
+                current = utc_time(now)
+                watch = self._open(connection, policy, request_id, current)
                 if watch is None:
                     return {"error": "unavailable_request"}
-                document, fingerprint = self._normalize(connection, policy, self.store.keys.read(policy.key_ref), watch, proposal)
+                key = self.store.keys.read(policy.key_ref)
+                document, fingerprint = self._normalize(connection, policy, key, watch, proposal)
+                if document["replaces"] is None:
+                    candidate_id = _workflow_id(key, document)
+                    occupied = {row["workflow_id"] for row in connection.execute(
+                        "SELECT workflow_id FROM workflows WHERE project_id = ?", (policy.project_id,))}
+                    for row in _staged(connection, policy.project_id):
+                        if (row["request_id"] == request_id or row["consent_version"] != policy.consent_version
+                                or row["started_at"] < timestamp(current - TURN_TTL)):
+                            continue
+                        staged = json.loads(row["proposal_json"])
+                        if staged["replaces"] is None:
+                            staged_id = _workflow_id(key, staged)
+                            if staged_id == candidate_id and _shape(staged) != _shape(document):
+                                return {"error": "correction_required"}
+                            occupied.add(staged_id)
+                    if candidate_id not in occupied and len(occupied) >= MAX_WORKFLOWS:
+                        return {"error": "workflow_capacity", "limit": MAX_WORKFLOWS,
+                                "next_step": "Review saved workflows; remove an unused workflow before learning another."}
                 connection.execute("UPDATE workflow_turns SET proposal_json = ?, proposal_fingerprint = ? WHERE project_id = ? AND request_id = ?",
                                    (json.dumps(document, ensure_ascii=False), fingerprint, policy.project_id, request_id))
                 return {"state": "staged", "request_id": request_id}
@@ -456,7 +484,7 @@ class WorkflowService:
             if fingerprint != watch["proposal_fingerprint"] or document != stored:
                 return
             replacement = document.pop("replaces")
-            workflow_id = reference(key, "once-workflow-v1", document["intent"], document["topics"])
+            workflow_id = _workflow_id(key, document)
             if replacement is not None:
                 connection.execute("""UPDATE workflows SET proposal_json = ?, fingerprint = ?, source_host = ?,
                     request_id = ?, supersedes = checkpoint_ref, checkpoint_ref = ?, revision = revision + 1,
@@ -626,5 +654,36 @@ class WorkflowService:
                 connection.execute("UPDATE workflows SET state = ?, revision = revision + 1 WHERE project_id = ? AND workflow_id = ?",
                                    (state, policy.project_id, workflow_id))
                 return {"state": state, "revision": revision + 1}
+        except (StoreUnavailable, OSError, ValueError):
+            return {"error": "unavailable"}
+
+    def remove(self, *, workspace, workflow_id, revision):
+        if not valid_reference(workflow_id) or type(revision) is not int or revision < 1:
+            return {"error": "invalid_context"}
+        try:
+            with self.store.database.transaction(write=True) as connection:
+                policy = _eligible_policy(connection, workspace)
+                if policy is None:
+                    return {"error": "not_authorized"}
+                row = connection.execute("SELECT revision FROM workflows WHERE project_id = ? AND workflow_id = ?",
+                                         (policy.project_id, workflow_id)).fetchone()
+                if row is None or row["revision"] != revision:
+                    return {"error": "conflict"}
+                key = self.store.keys.read(policy.key_ref)
+                connection.execute("PRAGMA secure_delete = ON")
+                for watch in list(_staged(connection, policy.project_id)):
+                    document = json.loads(watch["proposal_json"])
+                    replaces = document["replaces"]
+                    if _workflow_id(key, document) == workflow_id or (replaces and replaces["workflow_id"] == workflow_id):
+                        connection.execute("UPDATE workflow_turns SET proposal_json = NULL, proposal_fingerprint = NULL WHERE project_id = ? AND request_id = ?",
+                                           (policy.project_id, watch["request_id"]))
+                # A later learning turn may recreate this ID at revision 1.
+                # Retire feedback and selections tied to the removed revision.
+                for table in ("workflow_reuse", "workflow_feedback"):
+                    connection.execute(f"DELETE FROM {table} WHERE project_id = ? AND workflow_id = ?",
+                                       (policy.project_id, workflow_id))
+                connection.execute("DELETE FROM workflows WHERE project_id = ? AND workflow_id = ?",
+                                   (policy.project_id, workflow_id))
+                return {"state": "removed", "workflow_id": workflow_id}
         except (StoreUnavailable, OSError, ValueError):
             return {"error": "unavailable"}

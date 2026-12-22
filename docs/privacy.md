@@ -39,3 +39,5 @@ A workflow can contain short project topic words, selected preconditions, ordere
 Once binds supported checks to an observed project-relative working directory and configuration fingerprints. Independently registered child projects, symlinked or out-of-scope directories, and arbitrary compound shell commands cannot become parent workflow checks.
 
 Explicit local snapshots include the database, project keys and collection-loss markers. Restore creates a new data directory with paused projects, disabled execution grants and schedules, and invalidated open turns. Review consent before resuming. Snapshot directories contain private material; keep them outside shared repositories. Forgetting a project in the live store does not remove separate snapshots.
+
+A revision-bound `workflow-remove` command retires a selected saved workflow and its reuse receipts after the user chooses it. Original project events follow the existing retention and forgetting policy. Future independent successful tasks may learn a new workflow.

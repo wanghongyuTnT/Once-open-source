@@ -321,6 +321,43 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.recall("Validation is broken")["state"], "matched")
         self.assertEqual(self.recall("Explain why validation is broken")["state"], "no_match")
 
+    def test_capacity_is_reported_before_staging_and_explicit_removal_frees_slot(self):
+        with patch("once.procedures.workflows.MAX_WORKFLOWS", 2):
+            self.learn_topics("existing", ["validation"])
+            first, draft, first_opts = self.observe(session="first")
+            draft["topics"] = ["pagination"]
+            self.assertEqual(self.submit(first, draft)["state"], "staged")
+            second, other, second_opts = self.observe(session="second")
+            other["topics"] = ["caching"]
+            self.assertEqual(self.submit(second, other)["error"], "workflow_capacity")
+            self.hook("Stop", **first_opts)
+            items = self.service.list(workspace=self.work)["workflows"]
+            self.assertEqual(len(items), 2)
+            old = next(item for item in items if item["topics"] == ["validation"])
+            self.assertEqual(self.service.remove(workspace=self.work, workflow_id=old["workflow_id"],
+                                                 revision=old["revision"] + 1)["error"], "conflict")
+            self.assertEqual(self.service.remove(workspace=self.work, workflow_id=old["workflow_id"],
+                                                 revision=old["revision"])["state"], "removed")
+            self.assertEqual(self.submit(second, other)["state"], "staged")
+            self.hook("Stop", **second_opts)
+            self.assertEqual(len(self.service.list(workspace=self.work)["workflows"]), 2)
+            self.assertEqual(self.recall("Fix validation")["state"], "no_match")
+            self.assertEqual(self.recall("Fix caching")["state"], "matched")
+
+    def test_remove_clears_pending_refresh_and_invalidates_selected_reuse(self):
+        self.learn_topics("training", ["validation"])
+        item = self.recall("Fix validation")["workflows"][0]
+        request = self.hook("UserPromptSubmit", prompt="Fix validation", session="reuse")["event_id"]
+        self.assertEqual(self.service.reuse(workspace=self.work, request_id=request, action="plan")["state"], "planned")
+        refresh, draft, options = self.observe(session="refresh")
+        draft["topics"] = ["validation"]
+        self.assertEqual(self.submit(refresh, draft)["state"], "staged")
+        self.assertEqual(self.service.remove(workspace=self.work, workflow_id=item["workflow_id"],
+                                             revision=item["revision"])["state"], "removed")
+        self.assertEqual(self.service.reuse(workspace=self.work, request_id=request, action="plan")["error"], "no_selected_workflow")
+        self.hook("Stop", **options)
+        self.assertEqual(self.recall("Fix validation")["state"], "no_match")
+
     def test_local_semantic_recall_is_opt_in_and_below_literal_matches(self):
         self.learn_topics("older", ["validation", "参数校验"])
         for query in ("Fix input checking", "修复输入验证", "Fix input checks"):

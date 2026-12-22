@@ -199,6 +199,27 @@ class WorkflowTest(unittest.TestCase):
         item, = self.service.feedback(workspace=self.work)["feedback"]
         self.assertEqual((item["outcome"], item["check_event_id"]), ("failed", failed["event_id"]))
 
+    def test_confirmation_retry_keeps_check_boundary_and_preview_can_be_cancelled(self):
+        self.learn_topics("training", ["validation"])
+        request = self.hook("UserPromptSubmit", session="retry", prompt="Fix validation")["event_id"]
+        call = {"workspace": self.work, "request_id": request}
+        plan = self.service.reuse(**call, action="plan")
+        body = {"ticket": plan["ticket"]}
+        approval = body | {"approved": True, "preconditions": plan["workflow"]["preconditions"]}
+        self.assertEqual(self.service.reuse(**call, action="status", body=body)["verification"], "approval_required")
+        self.service.reuse(**call, action="confirm", body=approval)
+        (self.work / "source.py").write_text("changed within confirmed scope\n")
+        self.assertEqual(self.service.reuse(**call, action="confirm", body=approval)["state"], "confirmed")
+        self.hook("PostToolUse", session="retry", command="python3 -m unittest discover -s tests -q",
+                  response="Ran 2 tests in 0.001s\nOK")
+        self.assertEqual(self.service.reuse(**call, action="confirm", body=approval)["state"], "confirmed")
+        self.assertEqual(self.service.reuse(**call, action="status", body=body)["verification"], "checks_verified")
+        self.assertEqual(self.service.reuse(**call, action="verify", body=body)["state"], "checks_verified")
+        self.assertEqual(self.service.reuse(**call, action="cancel", body=body)["state"], "cancelled")
+        self.assertEqual(self.service.reuse(**call, action="status", body=body)["state"], "cancelled")
+        self.hook("Stop", session="retry")
+        self.assertEqual(self.service.feedback(workspace=self.work)["feedback"], [])
+
     def test_guarded_reuse_rejects_paused_revision_and_unmatched_turn(self):
         self.learn_topics("training", ["validation"])
         unmatched = self.hook("UserPromptSubmit", session="other", prompt="Fix pagination")["event_id"]

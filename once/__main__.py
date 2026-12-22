@@ -72,7 +72,7 @@ def _parser() -> argparse.ArgumentParser:
             workflow.add_argument("workflow_id")
             workflow.add_argument("--expected-revision", required=True, type=int)
     guarded = commands.add_parser("workflow-reuse")
-    guarded.add_argument("action", choices=("plan", "confirm", "verify", "cancel"))
+    guarded.add_argument("action", choices=("plan", "confirm", "verify", "cancel", "status"))
     guarded.add_argument("--workspace", default=".")
     guarded.add_argument("--request-id", required=True)
     for name in ("workflow-feedback", "workflow-export", "workflow-import", "workflow-drafts"):

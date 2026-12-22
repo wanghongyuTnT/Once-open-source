@@ -84,13 +84,11 @@ def act(connection, policy, key, selected, item, action, body, observations):
                 or plan is None or not hmac.compare_digest(plan["ticket"], body["ticket"])):
             return {"error": "invalid_ticket"}
         if action == "cancel":
-            if plan["state"] == "checks_verified":
-                return {"error": "reuse_closed"}
             plan["state"] = "cancelled"
             _save(connection, selected, plan)
             return {"state": "cancelled"}
         if plan["state"] == "cancelled":
-            return {"error": "reuse_closed"}
+            return {"state": "cancelled", "verification": "reuse_closed"} if action == "status" else {"error": "reuse_closed"}
     try:
         root, anchors = _snapshot(connection, policy, key, item)
     except (OSError, ValueError):
@@ -103,7 +101,7 @@ def act(connection, policy, key, selected, item, action, body, observations):
                            selected["revision"], policy.consent_version, root, anchors, latest)
         _save(connection, selected, {"state": "planned", "ticket": ticket, "root": root, "anchors": anchors})
         return {"state": "planned", "ticket": ticket, "workflow": item}
-    if root != plan["root"] or action == "confirm" and anchors != plan["anchors"]:
+    if root != plan["root"] or action == "confirm" and plan["state"] == "planned" and anchors != plan["anchors"]:
         return {"error": "workspace_changed"}
     if action == "confirm":
         conditions = body["preconditions"]
@@ -111,12 +109,22 @@ def act(connection, policy, key, selected, item, action, body, observations):
                 or any(type(value) is not str for value in conditions)
                 or sorted(conditions) != sorted(item["preconditions"])):
             return {"error": "approval_required"}
-        if plan["state"] not in ("planned", "confirmed"):
+        if plan["state"] not in ("planned", "confirmed", "checks_verified"):
             return {"error": "reuse_closed"}
         if plan["state"] == "planned":
             plan.update(state="confirmed", after=latest, checks=[])
             _save(connection, selected, plan)
         return {"state": "confirmed"}
+    result = _verification(item, plan, observations, anchors)
+    if action == "status":
+        return {"state": plan["state"], "verification": result.get("error", result.get("state"))}
+    if result.get("state") == "checks_verified":
+        plan["state"] = "checks_verified"
+        _save(connection, selected, plan)
+    return result
+
+
+def _verification(item, plan, observations, anchors):
     if plan["state"] not in ("confirmed", "checks_verified"):
         return {"error": "approval_required"}
     expected = [step["argv"] for step in item["steps"] if step["action"] == "verify"]
@@ -130,8 +138,6 @@ def act(connection, policy, key, selected, item, action, body, observations):
     if any(row["sequence"] > order[-1] and (row["failed"] or row["tool_kind"] == "patch"
                                           or row["step_id"] is not None) for row in observations):
         return {"error": "checks_unverified"}
-    plan["state"] = "checks_verified"
-    _save(connection, selected, plan)
     return {"state": "checks_verified", "checks": [{"event_id": check["event_id"], "result": check["result"]}
                                                    for check in checks]}
 

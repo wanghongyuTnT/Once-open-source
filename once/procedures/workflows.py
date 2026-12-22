@@ -286,7 +286,7 @@ class WorkflowService:
                 and not self.queue.unattributed_losses(policy.project_id, key_ref=policy.key_ref))
 
     def reuse(self, *, workspace, request_id, action, body=None, now=None):
-        if action not in ("plan", "confirm", "verify", "cancel"):
+        if action not in ("plan", "confirm", "verify", "cancel", "status"):
             return {"error": "invalid_context"}
         current = utc_time(now)
         try:

@@ -6,7 +6,7 @@ import re
 
 
 root = Path(__file__).resolve().parents[1]
-documents = [root / "README.md", *sorted((root / "docs").glob("*.md")), root / "examples" / "README.md"]
+documents = [root / "README.md", root / "README.zh-CN.md", *sorted((root / "docs").glob("*.md")), root / "examples" / "README.md"]
 for document in documents:
     for link in re.findall(r"\]\(([^)]+)\)", document.read_text(encoding="utf-8")):
         if link.startswith(("https://", "http://", "#")):

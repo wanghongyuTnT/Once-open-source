@@ -180,3 +180,7 @@ python3 -m once workflow-pilot-report --plan plan.json --samples samples.json --
 ```
 
 The parent directory must exist. The recorder creates a private receipt directory on first use and binds it to the plan. Identical submissions return `duplicate`, and conflicting submissions fail. You can report before recording or resume reporting at any point. Keep the original manifest and plan with the directory. Batch reports can still read a JSON array through `--receipts`.
+
+### Resume a confirmed reuse plan
+
+Retrying the same valid confirmation preserves its original check boundary after edits have begun. `workflow-reuse status` takes the current request ID, workspace and ticket JSON on stdin and returns the plan state and current verification result. It can show a cancelled plan. A verification preview can be cancelled before Stop. A cancelled plan produces no passed feedback. Normal task completion still uses automatic checkpoint verification.

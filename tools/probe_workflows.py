@@ -133,7 +133,8 @@ def edit_script(anchor, field, expression, value, expected):
     return python_command(source)
 
 
-def task(model, *, field, expression, value, expected, learn, use_memory=False, correction=False, skill=False):
+def task(model, *, field, expression, value, expected, learn, use_memory=False, correction=False, skill=False,
+         recovery=False):
     current = model.workflow_packet
     assert not (learn or use_memory or correction) or (current and current["intent"] == "bugfix")
     anchor, check = "validation.py", CHECK
@@ -159,6 +160,8 @@ def task(model, *, field, expression, value, expected, learn, use_memory=False, 
         plan = command(model.plugin_path, "workflow-reuse", "plan", "--workspace", str(model.workspace),
                        "--request-id", current["request_id"])
         commands[position:position] = [(plan, "planned"), ("WORKFLOW_REUSE_confirm", "confirmed")]
+        if recovery:
+            commands.extend([("WORKFLOW_REUSE_confirm", "confirmed"), ("WORKFLOW_REUSE_status", "checks_verified")])
     return commands
 
 
@@ -224,7 +227,7 @@ def run(root, codex_model, claude_model):
     assert len(service.list(workspace=work)["workflows"]) == 1
     claude_turn(claude, claude_model, work, "Fix input checking by trimming titles.",
                 factory=lambda _: task(claude_model, field="normalize_title", expression="value.strip()", value=" a ",
-                                       expected="a", learn=False, use_memory=True, skill=True))
+                                       expected="a", learn=False, use_memory=True, skill=True, recovery=True))
     assert claude_model.workflow_packet["workflows"][0]["revision"] == 2
     feedback = service.feedback(workspace=work)["feedback"]
     assert {(item["source_host"], item["outcome"], item["revision"]) for item in feedback} == {
@@ -241,6 +244,7 @@ def run(root, codex_model, claude_model):
             "actual_project_test_runs": 4, "source_provenance_distinguished": True, "guarded_reuse_in_both_hosts": True,
             "local_feedback_from_both_hosts": True,
             "stop_automatically_verified_reuse": True,
+            "confirmation_retry_and_status_in_native_host": True,
             "chinese_and_english_aliases_recalled_in_native_hooks": True, "informational_prompt_silent": True}
 
 

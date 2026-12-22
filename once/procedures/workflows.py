@@ -9,9 +9,9 @@ import unicodedata
 
 from once.domain.events import valid_reference
 from once.procedures.commands import BY_CODE
-from once.procedures.matching import normalize, topic_rank
+from once.procedures.matching import normalize, path_rank, topic_rank
 from once.procedures import reuse
-from once.procedures.service import _fingerprint
+from once.procedures.service import _fingerprint, tool_workdir
 from once.store.database import StoreUnavailable
 from once.store.events import workspace_policy
 from once.store.evidence import timestamp, utc_time
@@ -32,10 +32,10 @@ RESOURCES = ("source", "tests", "configuration", "documentation", "dependencies"
 PRECONDITIONS = ("existing_tests", "review_current_changes", "confirm_requirements",
                  "preserve_public_interfaces", "check_dependency_versions", "review_configuration")
 _INTENTS = (
-    ("bugfix", r"\b(?:fix|repair|debug|resolve|correct)\b|修复|排查|纠正|解决"),
-    ("refactor", r"\b(?:refactor|restructure|simplify)\b|重构|整理代码|简化"),
-    ("feature", r"\b(?:add|implement|create|extend|support)\b|新增|实现|添加|扩展|支持"),
-    ("change", r"\b(?:update|modify|change|migrate|upgrade)\b|修改|更新|迁移|升级"),
+    ("bugfix", r"\b(?:fix|repair|debug|resolve|correct|diagnose|broken|fails|failing)\b|修复|排查|纠正|解决|不生效|异常|报错|失败"),
+    ("refactor", r"\b(?:refactor|restructure|simplify|optimize|optimise)\b|重构|整理代码|简化|优化"),
+    ("feature", r"\b(?:add|implement|create|extend|support|introduce)\b|新增|实现|添加|增加|扩展|支持"),
+    ("change", r"\b(?:update|modify|change|migrate|upgrade|adjust|rename)\b|修改|改成|调整|更新|迁移|升级|重命名"),
 )
 _NEGATIVE = re.compile(
     r"\b(?:do not|don't|don’t|never|skip|without|another project|another repo(?:sitory)?)\b"
@@ -75,7 +75,8 @@ def _workflow_hint(packet, matches):
     if matches:
         item = matches[0]
         compact = {name: item[name] for name in ("workflow_id", "revision", "topics", "preconditions")}
-        compact["steps"] = [{name: value for name, value in step.items() if name != "event_id"} for step in item["steps"]]
+        compact["steps"] = [{name: value for name, value in step.items() if name not in ("event_id", "check_fingerprint")}
+                            for step in item["steps"]]
         packet["workflows"].append(compact)
     hint = prefix + json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
     if len(hint.encode("utf-8")) <= WORKFLOW_CONTEXT_BYTES:
@@ -113,7 +114,7 @@ def _turn(connection, project, session):
 
 
 def _event_rows(connection, watch):
-    return list(connection.execute("""SELECT o.*, e.sequence, p.step_id, p.outcome, p.fingerprint
+    return list(connection.execute("""SELECT o.*, e.sequence, p.step_id, p.outcome, p.fingerprint, p.workdir
         FROM workflow_observations o JOIN events e ON e.project_id = o.project_id AND e.event_id = o.event_id
         LEFT JOIN procedure_observations p ON p.project_id = o.project_id AND p.event_id = o.event_id
         WHERE o.project_id = ? AND o.request_id = ? AND e.source = 'live'
@@ -122,7 +123,7 @@ def _event_rows(connection, watch):
 
 def _shape(document):
     return (document["intent"], document["topics"], document["preconditions"],
-            [{name: value for name, value in step.items() if name not in ("event_id", "result")}
+            [{name: value for name, value in step.items() if name not in ("event_id", "result", "check_fingerprint")}
              for step in document["steps"]])
 
 
@@ -167,15 +168,26 @@ def _view(row):
             "last_seen": row["last_seen"]}
 
 
-def _available(connection, policy, row, fingerprint, now):
+def _available(connection, policy, row, fingerprint, now, key):
     if row["fingerprint"] != fingerprint or row["last_seen"] < timestamp(now - MEMORY_TTL):
         return False
     item = _view(row)
+    for step in item["steps"]:
+        if "anchor" in step and (not _safe_anchor(policy.scope, step["anchor"])
+                or workspace_policy(connection, (Path(policy.scope) / step["anchor"]).parent) != policy):
+            return False
+        if "cwd" in step:
+            cwd = step["cwd"]
+            try:
+                if (tool_workdir(connection, policy, policy.scope, {"workdir": cwd}) != cwd
+                        or _fingerprint(policy, key, cwd) != step.get("check_fingerprint")):
+                    return False
+            except (OSError, ValueError):
+                return False
     refs = [item["request_id"], item["checkpoint_ref"]] + [step["event_id"] for step in item["steps"]]
-    return (all(valid_reference(ref) and connection.execute(
+    return all(valid_reference(ref) and connection.execute(
         "SELECT 1 FROM events WHERE project_id = ? AND event_id = ? AND source = 'live'",
         (policy.project_id, ref)).fetchone() is not None for ref in refs)
-        and all("anchor" not in step or _safe_anchor(policy.scope, step["anchor"]) for step in item["steps"]))
 
 
 class WorkflowService:
@@ -201,8 +213,9 @@ class WorkflowService:
         connection.execute("""INSERT INTO workflow_turns VALUES (?,?,?,?,?,?,?,?,NULL,NULL)""",
                            (project, event["event_id"], session, turn_ref, policy.consent_version, intent,
                             int(correction), timestamp(now)))
-        semantic = os.environ.get("ONCE_LOCAL_SEMANTIC_RECALL") == "1"
-        matches = self.recall_in_transaction(connection, policy, key, normalized, now, semantic=semantic)["workflows"]
+        semantic = os.environ.get("ONCE_LOCAL_SEMANTIC_RECALL", "1") == "1"
+        recall = self.recall_in_transaction(connection, policy, key, query, now, semantic=semantic)
+        matches = recall["workflows"] if recall["state"] == "matched" else []
         if matches and not correction:
             choice = matches[0]
             connection.execute("INSERT INTO workflow_reuse VALUES (?,?,?,?,NULL)",
@@ -217,10 +230,8 @@ class WorkflowService:
                 or watch["started_at"] < timestamp(now - TURN_TTL)):
             return
         tool_id, tool_input = payload.get("tool_use_id"), payload.get("tool_input")
-        if (Path(workspace).resolve() != Path(policy.scope) or type(tool_id) is not str
-                or not 0 < len(tool_id) <= 256 or type(tool_input) is not dict
-                or any(field in tool_input and tool_input[field] not in (None, False, str(workspace))
-                       for field in ("workdir", "cwd", "run_in_background"))):
+        workdir = tool_workdir(connection, policy, workspace, tool_input)
+        if type(tool_id) is not str or not 0 < len(tool_id) <= 256 or workdir is None:
             connection.execute("DELETE FROM workflow_turns WHERE project_id = ? AND request_id = ?",
                                (policy.project_id, watch["request_id"]))
             return
@@ -234,8 +245,9 @@ class WorkflowService:
             if field in tool_input:
                 try:
                     target = Path(tool_input[field])
-                    target = target if target.is_absolute() else Path(policy.scope) / target
-                    if not target.resolve().is_relative_to(Path(policy.scope)):
+                    target = target if target.is_absolute() else Path(policy.scope) / workdir / target
+                    if (not target.resolve().is_relative_to(Path(policy.scope))
+                            or workspace_policy(connection, target.resolve().parent) != policy):
                         raise ValueError("outside_project")
                 except (TypeError, OSError, ValueError, RuntimeError):
                     connection.execute("DELETE FROM workflow_turns WHERE project_id = ? AND request_id = ?",
@@ -302,7 +314,7 @@ class WorkflowService:
                     return {"error": "no_selected_workflow"}
                 key = self.store.keys.read(policy.key_ref)
                 if action != "cancel" and (workflow is None or not _available(
-                        connection, policy, workflow, _fingerprint(policy, key), current)):
+                        connection, policy, workflow, _fingerprint(policy, key), current, key)):
                     return {"error": "stale_workflow"}
                 item = _view(workflow) if workflow is not None else None
                 return reuse.act(connection, policy, key, selected, item, action, body, _event_rows(connection, watch))
@@ -324,7 +336,7 @@ class WorkflowService:
                         "observations": [{"event_id": row["event_id"], "tool": row["tool_kind"],
                                           "failed": bool(row["failed"])}
                                          | ({"check": BY_CODE[row["step_id"]][1], "result": row["outcome"],
-                                             "argv": list(BY_CODE[row["step_id"]][0])}
+                                             "argv": list(BY_CODE[row["step_id"]][0]), "cwd": row["workdir"]}
                                             if row["step_id"] in BY_CODE else {}) for row in rows]}
         except (StoreUnavailable, OSError, ValueError):
             return {"error": "unavailable"}
@@ -352,12 +364,18 @@ class WorkflowService:
                 raise ValueError("unobserved_step")
             previous = row["sequence"]
             item = dict(step)
-            if "anchor" in item and not _safe_anchor(policy.scope, item["anchor"]):
+            if "anchor" in item and (not _safe_anchor(policy.scope, item["anchor"])
+                    or workspace_policy(connection, (Path(policy.scope) / item["anchor"]).parent) != policy):
                 raise ValueError("invalid_anchor")
             if step["action"] == "verify":
-                if row["step_id"] not in BY_CODE or row["outcome"] not in SUCCESS or row["fingerprint"] != fingerprint:
+                cwd = row["workdir"]
+                if (row["step_id"] not in BY_CODE or row["outcome"] not in SUCCESS or cwd is None
+                        or tool_workdir(connection, policy, policy.scope, {"workdir": cwd}) != cwd
+                        or row["fingerprint"] != _fingerprint(policy, key, cwd)):
                     raise ValueError("unverified_check")
                 item |= {"argv": list(BY_CODE[row["step_id"]][0]), "result": row["outcome"]}
+                if cwd != ".":
+                    item |= {"cwd": cwd, "check_fingerprint": row["fingerprint"]}
             elif row["step_id"] in BY_CODE:
                 raise ValueError("check_used_as_edit")
             normalized.append(item)
@@ -425,7 +443,7 @@ class WorkflowService:
             if not self._complete_source(connection, policy, watch, checkpoint=event["sequence"]):
                 return
             reuse.finish_feedback(connection, policy, key, watch, _event_rows(connection, watch), now, _view,
-                                  lambda row: _available(connection, policy, row, _fingerprint(policy, key), now))
+                                  lambda row: _available(connection, policy, row, _fingerprint(policy, key), now, key))
             if watch["proposal_json"] is None:
                 return
             stored = json.loads(watch["proposal_json"])
@@ -475,9 +493,13 @@ class WorkflowService:
                                       (policy.project_id, timestamp(now - MEMORY_TTL))):
             item = _view(row)
             if exact:
-                rank = (1, 0, 0) if item["workflow_id"] == identifier else (0, 0, 0)
+                rank = (1, 0, 0, 0) if item["workflow_id"] == identifier else (0, 0, 0, 0)
             elif item["intent"] == intent or correction:
-                rank = topic_rank(item["topics"], normalized, semantic=semantic and not correction)
+                topic = topic_rank(item["topics"], normalized, semantic=semantic and not correction)
+                path = path_rank(item["steps"], query, policy.scope)
+                if not any(topic) or path < 0:
+                    continue
+                rank = (path, *topic)
             else:
                 continue
             if any(rank):
@@ -486,13 +508,17 @@ class WorkflowService:
             return {"state": "no_match", "workflows": []}
         fingerprint = _fingerprint(policy, key)
         candidates.sort(key=lambda candidate: candidate[0], reverse=True)
-        matches = []
-        for _, row, item in candidates:
-            if _available(connection, policy, row, fingerprint, now):
+        matches, ranks = [], []
+        for rank, row, item in candidates:
+            if _available(connection, policy, row, fingerprint, now, key):
                 matches.append(item)
+                ranks.append(rank)
                 if len(matches) == 3:
                     break
-        return {"state": "matched" if matches else "no_match", "workflows": matches}
+        state = "matched" if matches else "no_match"
+        if len(ranks) > 1 and ranks[0] == ranks[1]:
+            state = "ambiguous"
+        return {"state": state, "workflows": matches}
 
     def recall(self, *, workspace, query, now=None, semantic=False):
         try:
@@ -528,7 +554,7 @@ class WorkflowService:
                                       (policy.project_id,))
             drafts = {}
             for row in rows:
-                if _available(connection, policy, row, fingerprint, current):
+                if _available(connection, policy, row, fingerprint, current, key):
                     item = _portable(_view(row))
                     drafts[reference(key, "once-workflow-draft-v1", item)] = item
             return {"schema": "once-workflow-drafts-v1", "workflows": list(drafts.values())}
@@ -593,7 +619,8 @@ class WorkflowService:
                                          (policy.project_id, workflow_id)).fetchone()
                 if row is None or row["revision"] != revision:
                     return {"error": "conflict"}
-                if enabled and not _available(connection, policy, row, _fingerprint(policy, self.store.keys.read(policy.key_ref)), utc_time(now)):
+                key = self.store.keys.read(policy.key_ref)
+                if enabled and not _available(connection, policy, row, _fingerprint(policy, key), utc_time(now), key):
                     return {"error": "stale_workflow"}
                 state = "ready" if enabled else "paused"
                 connection.execute("UPDATE workflows SET state = ?, revision = revision + 1 WHERE project_id = ? AND workflow_id = ?",

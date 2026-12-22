@@ -51,6 +51,26 @@ def recognize(command):
     return COMMANDS.get(argv)
 
 
+def recognize_scoped(command):
+    """Recognize one catalog check, optionally preceded by a literal cd and &&."""
+    if type(command) is not str or not 0 < len(command) <= 256 or "\n" in command or "\r" in command:
+        return None, None
+    direct = recognize(command)
+    if direct is not None:
+        return direct, None
+    match = re.fullmatch(r"cd[ \t]+(.+?)[ \t]*&&[ \t]*(.+)", command)
+    if match is None:
+        return None, None
+    try:
+        directory = shlex.split(match.group(1))
+    except ValueError:
+        return None, None
+    spec = recognize(match.group(2))
+    if len(directory) == 1 and spec is not None:
+        return spec, directory[0]
+    return None, None
+
+
 _UNITTEST_OK = re.compile(r"(?:^|\n)Ran [1-9]\d* tests? in [\d.]+s\s+OK\s*\Z")
 _PYTEST_OK = re.compile(r"(?:^|\n)=*\s*[1-9]\d* passed(?:, \d+ (?:warnings?|skipped|deselected))* in [\d.]+s\s*=*\s*\Z")
 

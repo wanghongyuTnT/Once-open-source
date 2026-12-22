@@ -18,16 +18,15 @@ Once is a local plugin for everyday coding agents. It observes development in au
 - Host-assisted multi-step development workflow learning, recall, and explicit correction.
 - Local task scheduling, build diagnosis and bug reproduction assistance.
 
-Version 0.18.0 is a public preview. The controlled write example adds a single Boolean flag to the project-root `flags.json`. Check memories use a fixed command catalog with Chinese and English recall. Multi-step workflows cover eligible fixes, features, refactors and code changes through host summaries grounded in observed successful checks.
+Version 0.21.0 is a public preview. The controlled write example adds a single Boolean flag to the project-root `flags.json`. Check memories use a fixed command catalog with Chinese and English recall. Multi-step workflows cover eligible fixes, features, refactors and code changes through host summaries grounded in observed successful checks. Module checks keep their observed working directory and configuration context. The preview includes local backup, paused recovery and schema-aware native updates.
 
 ## Quick start
 
 Requires Python 3.11+ and a compatible local Codex or Claude Code CLI. The core uses the Python standard library.
 
 ```bash
-curl -fsSLo /tmp/once-install.sh https://raw.githubusercontent.com/wanghongyuTnT/Once-open-source/v0.18.0/install.sh
-sh /tmp/once-install.sh --host codex
-# For Claude Code, use: sh /tmp/once-install.sh --host claude-code
+installer=$(mktemp) && curl -fsSLo "$installer" https://raw.githubusercontent.com/wanghongyuTnT/Once-open-source/v0.21.0/install.sh && sh "$installer" --host codex
+# For Claude Code, replace codex with claude-code.
 ```
 
 The version-pinned bootstrap downloads the release source with Git and installs only the selected host. If exactly one supported host is on PATH, `--host` can be omitted. Review the script before running it.
@@ -66,7 +65,7 @@ The native integration probe verifies four distinct synthetic coding tasks, two-
 
 ### Bilingual workflow recall
 
-Natural queries rank workflows by matching topics. Use `workflow-recall <workflow_id>` for a specific record. Add `--semantic` to a natural query to try the built-in Chinese and English concept dictionary, or set `ONCE_LOCAL_SEMANTIC_RECALL=1` in the environment that launches Codex or Claude Code to enable it for native hooks. See [workflow recall options](docs/usage.md#workflow-recall-options).
+Natural queries rank matching topics and explicit project paths. Tied top matches do not select an automatic reuse plan. Use `workflow-recall <workflow_id>` for a specific record. The native hooks enable the limited local Chinese and English concept dictionary by default; set `ONCE_LOCAL_SEMANTIC_RECALL=0` to disable it. Manual CLI queries accept `--semantic`. See [workflow recall options](docs/usage.md#workflow-recall-options).
 
 ### Reuse a matched workflow
 

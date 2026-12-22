@@ -74,6 +74,10 @@ def _save(connection, selected, plan):
                        (json.dumps(plan), selected["project_id"], selected["request_id"]))
 
 
+def _check_key(step):
+    return tuple(step["argv"]), step.get("cwd", ".")
+
+
 def act(connection, policy, key, selected, item, action, body, observations):
     plan = json.loads(selected["plan_json"]) if selected["plan_json"] is not None else None
     if action == "plan" and plan is not None and plan["state"] != "planned":
@@ -127,9 +131,9 @@ def act(connection, policy, key, selected, item, action, body, observations):
 def _verification(item, plan, observations, anchors):
     if plan["state"] not in ("confirmed", "checks_verified"):
         return {"error": "approval_required"}
-    expected = [step["argv"] for step in item["steps"] if step["action"] == "verify"]
+    expected = [_check_key(step) for step in item["steps"] if step["action"] == "verify"]
     checks = plan["checks"]
-    if [check["argv"] for check in checks] != expected or plan.get("checked_anchors") != anchors:
+    if [_check_key(check) for check in checks] != expected or plan.get("checked_anchors") != anchors:
         return {"error": "checks_unverified"}
     sequences = {row["event_id"]: row["sequence"] for row in observations}
     order = [sequences.get(check["event_id"], 0) for check in checks]
@@ -164,12 +168,14 @@ def finish_feedback(connection, policy, key, watch, observations, now, item_load
         record_feedback(connection, selected, "passed", result["checks"][-1]["event_id"], now)
         return
     document = json.loads(workflow["proposal_json"])
-    remaining = {tuple(step["argv"]) for step in document["steps"] if step["action"] == "verify"}
+    remaining = {_check_key(step): step.get("check_fingerprint", workflow["fingerprint"])
+                 for step in document["steps"] if step["action"] == "verify"}
     for row in reversed(observations):
         spec = BY_CODE.get(row["step_id"])
-        if row["sequence"] > plan["after"] and spec and tuple(spec[0]) in remaining:
-            remaining.remove(tuple(spec[0]))
-            if row["outcome"] == "failed" and row["fingerprint"] == workflow["fingerprint"]:
+        observed = (tuple(spec[0]), row["workdir"]) if spec else None
+        if row["sequence"] > plan["after"] and observed in remaining:
+            fingerprint = remaining.pop(observed)
+            if row["outcome"] == "failed" and row["fingerprint"] == fingerprint:
                 record_feedback(connection, selected, "failed", row["event_id"], now)
                 return
 
@@ -187,21 +193,24 @@ def observe_check(connection, policy, key, watch, event_id, item_loader):
         return
     item = item_loader(workflow)
     plan["state"] = "confirmed"
-    expected = [step["argv"] for step in item["steps"] if step["action"] == "verify"]
+    expected = [_check_key(step) for step in item["steps"] if step["action"] == "verify"]
+    fingerprints = {_check_key(step): step.get("check_fingerprint", workflow["fingerprint"])
+                    for step in item["steps"] if step["action"] == "verify"}
     argv = list(BY_CODE[row["step_id"]][0])
+    observed_key = (tuple(argv), row["workdir"])
     try:
         root, anchors = _snapshot(connection, policy, key, item)
     except (OSError, ValueError):
         root = anchors = None
-    if (root != plan["root"] or row["fingerprint"] != workflow["fingerprint"]
+    if (root != plan["root"] or row["fingerprint"] != fingerprints.get(observed_key)
             or row["outcome"] not in ("host_success", "reported_success")):
         plan.update(checks=[], checked_anchors=None)
     else:
         checks = plan["checks"] if plan.get("checked_anchors") == anchors else []
-        observed = {"event_id": event_id, "argv": argv, "result": row["outcome"]}
-        if len(checks) < len(expected) and argv == expected[len(checks)]:
+        observed = {"event_id": event_id, "argv": argv, "result": row["outcome"], "cwd": row["workdir"]}
+        if len(checks) < len(expected) and observed_key == expected[len(checks)]:
             checks.append(observed)
-        elif argv == expected[0]:
+        elif observed_key == expected[0]:
             checks = [observed]
         else:
             checks = []

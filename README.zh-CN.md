@@ -18,16 +18,15 @@ Once 是面向日常编码 Agent 的本地插件。它观察已授权项目中�
 - 宿主辅助归纳多步骤流程、项目内召回和明确纠正。
 - 本地任务调度、构建诊断和 Bug 复现辅助。
 
-当前 0.18.0 是公开预览版。受控写入示例覆盖项目根目录 `flags.json` 中的单键布尔开关新增。检查经验通过固定命令目录支持中英文召回。修复、实现、重构及代码变更类任务可以由宿主结合本轮成功检查归纳为多步骤建议。
+当前 0.21.0 是公开预览版。受控写入示例覆盖项目根目录 `flags.json` 中的单键布尔开关新增。检查经验通过固定命令目录支持中英文召回。修复、实现、重构及代码变更类任务可以由宿主结合本轮成功检查归纳为多步骤建议。子模块检查保留实际工作目录及配置上下文，支持本地备份、暂停恢复和升级时的数据迁移。
 
 ## 快速开始
 
 需要 Python 3.11+ 及兼容的本地 Codex 或 Claude Code CLI。核心使用 Python 标准库。
 
 ```bash
-curl -fsSLo /tmp/once-install.sh https://raw.githubusercontent.com/wanghongyuTnT/Once-open-source/v0.18.0/install.sh
-sh /tmp/once-install.sh --host codex
-# Claude Code 用户使用 sh /tmp/once-install.sh --host claude-code
+installer=$(mktemp) && curl -fsSLo "$installer" https://raw.githubusercontent.com/wanghongyuTnT/Once-open-source/v0.21.0/install.sh && sh "$installer" --host codex
+# Claude Code 用户将 codex 换为 claude-code。
 ```
 
 固定版本安装脚本通过 Git 获取发行源码，仅安装选择的宿主。PATH 中只有一个受支持的宿主时可以省略 `--host`。运行前可查看脚本。
@@ -64,7 +63,7 @@ python3 -m once --data-dir "$HOME/.local/share/once/data" workflow-recall "修�
 
 ### 双语召回
 
-自然查询按主题相关度排序。`workflow-recall <workflow_id>` 可精确查询。`--semantic` 启用内置中英文概念词表，原生 Hook 可通过宿主启动环境中的 `ONCE_LOCAL_SEMANTIC_RECALL=1` 启用。详见 [召回选项](docs/usage.md#workflow-recall-options)。
+自然查询结合项目内的明确路径及主题相关度排序。首选并列时不自动选择。`workflow-recall <workflow_id>` 可精确查询。原生 Hook 默认启用内置有限中英文概念词表，设置 `ONCE_LOCAL_SEMANTIC_RECALL=0` 可关闭，手动 CLI 使用 `--semantic`。详见 [召回选项](docs/usage.md#workflow-recall-options)。
 
 ### 复用与恢复
 

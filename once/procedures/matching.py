@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from pathlib import PurePosixPath
 
 
 _SEPARATORS = re.compile(r"[-_\s]+")
@@ -14,6 +15,9 @@ _TOPIC_ALIASES = (
     ("accessibility", "screen reader", "无障碍", "屏幕阅读器"),
 )
 _CONCEPTS = {alias: group for group in _TOPIC_ALIASES for alias in group}
+_PATH = re.compile(r"(?<![A-Za-z0-9_./-])(?:/|(?:\.\.?/)+)?(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*"
+                   r"[A-Za-z_][A-Za-z0-9_-]*\.[A-Za-z][A-Za-z0-9]{0,9}(?![A-Za-z0-9_./-])"
+                   r"|(?<![A-Za-z0-9_./-])(?:/|(?:\.\.?/)+)?(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)+[A-Za-z0-9_][A-Za-z0-9_.-]*")
 
 
 def normalize(text):
@@ -42,3 +46,23 @@ def topic_rank(topics, query, *, semantic):
         elif semantic and any(_contains(alias, query) for alias in group if alias != phrase):
             aliases.add(group[0])
     return len(literal), specificity, len(aliases - literal)
+
+
+def path_rank(steps, query, scope):
+    """Prefer explicit project-relative paths and reject conflicting file targets."""
+    mentioned = set()
+    for value in _PATH.findall(query):
+        target = PurePosixPath(value)
+        if ".." in target.parts:
+            return -1
+        if target.is_absolute():
+            try:
+                target = target.relative_to(scope)
+            except ValueError:
+                return -1
+        mentioned.add(target.as_posix())
+    if not mentioned:
+        return 0
+    paths = {step[field] for step in steps for field in ("anchor", "cwd") if field in step}
+    matches = sum(any(path == target or path.startswith(target + "/") for path in paths) for target in mentioned)
+    return matches if matches == len(mentioned) else -1

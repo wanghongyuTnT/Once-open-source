@@ -38,6 +38,7 @@ from once.procedures.service import ProcedureService
 from once.procedures.workflows import WorkflowService
 from once.procedures.commands import KINDS
 from once.store import EventStore, StoreUnavailable
+from once.store.backup import backup_data, restore_data
 from once.store.evidence import EvidenceStore
 from once.store.maintenance import MaintenanceService
 from once.store.queue import EventQueue
@@ -188,12 +189,19 @@ def _parser() -> argparse.ArgumentParser:
         if name == "confirm-run":
             run.add_argument("--digest", required=True)
     commands.add_parser("migrate")
+    backup = commands.add_parser("backup-data", help="Create a private snapshot in a new directory")
+    backup.add_argument("output")
+    restore = commands.add_parser("restore-data", help="Restore into a new paused data directory")
+    restore.add_argument("snapshot")
+    restore.add_argument("output")
     for name in ("install", "update", "doctor", "uninstall"):
         lifecycle = commands.add_parser(name)
         lifecycle.add_argument("--host", choices=HOSTS, help="Auto-detect when exactly one supported host is on PATH")
         lifecycle.add_argument("--name", default="once-local")
         if name == "doctor":
             lifecycle.add_argument("--workspace", default=".")
+        if name == "update":
+            lifecycle.add_argument("--migration-backup", help="Back up an older data schema to a new private directory and migrate after the native update succeeds")
     for name in ("build-codex-plugin", "build-claude-plugin", "build-codex-marketplace",
                  "build-claude-marketplace", "build-daily-bundle"):
         package = commands.add_parser(name)
@@ -325,7 +333,7 @@ def _run(args) -> dict | list:
                 return lifecycle_guidance({"error": "invalid_host_inventory"})
             directory = args.data_dir or data_directory() or host.installed_data_directory() or default_data_directory()
             bundle = prepared_bundle(directory, args.name)
-            return lifecycle_guidance(host.install(bundle, update=args.command == "update") |
+            return lifecycle_guidance(host.install(bundle, update=args.command == "update", migration_backup=getattr(args, "migration_backup", None)) |
                                       {"bundle": str(bundle), "host_version": version})
         except ValueError as error:
             return lifecycle_guidance({"error": str(error)})
@@ -342,6 +350,11 @@ def _run(args) -> dict | list:
     if args.command == "build-daily-bundle":
         root = build_daily_bundle(args.output, args.shared_data_dir, name=args.name)
         return {"state": "built", "path": str(root), "instructions": str(root / "INSTALL.md")}
+    if args.command == "backup-data":
+        directory = args.data_dir or data_directory() or default_data_directory()
+        return backup_data(directory, args.output)
+    if args.command == "restore-data":
+        return restore_data(args.snapshot, args.output)
     if args.command in ("pilot-prepare", "pilot-record", "pilot-report"):
         experiment = PilotExperiment(load_json(args.suite))
         if args.command == "pilot-prepare":

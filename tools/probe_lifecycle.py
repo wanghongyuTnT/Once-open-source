@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from once.adapters.installation import build_daily_bundle
-from once.adapters.lifecycle import NativePlugin, prepared_bundle
+from once.adapters.lifecycle import NativePlugin, data_status, prepared_bundle
 from once.adapters.packaging import PLUGIN_VERSION
 from once.store import EventStore
 from tools.probe_claude import ClaudeProbe
@@ -46,9 +46,7 @@ def run(root, model, previous_source=None):
         historical = json.loads((previous / "install.json").read_text())["version"]
         assert historical != PLUGIN_VERSION
     bundle = prepared_bundle(data, "once-local")
-    store = EventStore(data, create=False)
     db = data / "once.sqlite3"
-    baseline = db.read_bytes()
 
     codex_root, claude_root = root / "codex-host", root / "claude-host"
     codex_root.mkdir()
@@ -60,6 +58,33 @@ def run(root, model, previous_source=None):
     codex_probe = NativePlugin("codex", "once-local", codex.run)
     claude_probe = NativePlugin("claude-code", "once-local", lambda *args: claude.run(list(args), workspace))
     results = {}
+    migration = None
+    if data_status(data)["state"] == "migration_required":
+        codex_probe._market_add(previous / codex_probe.folder)
+        codex_probe._plugin_add()
+        backup = root / "migration-backup"
+        assert codex_probe.install(bundle, update=True)["error"] == "migration_required"
+        old_schema = data_status(data)["schema"]
+        old = db.read_bytes()
+        native_run = codex_probe.run
+
+        def fail_install(*args):
+            if args[:2] == ("plugin", "add") and codex_probe._market_source(codex_probe._inventory()[0]) == bundle / "codex":
+                raise ValueError("native_command_failed")
+            return native_run(*args)
+
+        with patch.object(codex_probe, "run", fail_install):
+            failure = codex_probe.install(bundle, update=True, migration_backup=root / "failed-migration-backup")
+        assert failure["rollback"] == "restored" and db.read_bytes() == old, failure
+        migrated = codex_probe.install(bundle, update=True, migration_backup=backup)
+        assert migrated["state"] == "updated", migrated
+        assert data_status(backup)["schema"] == old_schema
+        assert data_status(data, workspace)["project"]["daily"]
+        migration = {"from": old_schema, "to": migrated["schema_version"], "backup_verified": True,
+                     "failed_update_preserved_old_schema": True}
+        assert codex_probe.uninstall()["state"] == "uninstalled"
+    store = EventStore(data, create=False)
+    baseline = db.read_bytes()
     for probe in (codex_probe, claude_probe):
         fresh = probe.install(bundle)
         assert fresh["state"] == "installed", fresh
@@ -116,7 +141,7 @@ def run(root, model, previous_source=None):
     assert db.read_bytes() == baseline and store.project_status(workspace)["daily"]
     store.disable_daily("demo", workspace)
     assert all(not probe.doctor(data, workspace)["data"]["project"]["daily"] for probe in (codex_probe, claude_probe))
-    return {"hosts": results, "previous_source": "checkout" if previous_source else "fixture",
+    return {"hosts": results, "previous_source": "checkout" if previous_source else "fixture", "migration": migration,
             "shared_database_preserved": True, "codex_hook_review_required": True,
             "project_daily_disable_visible": True}
 

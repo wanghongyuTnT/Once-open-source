@@ -33,3 +33,9 @@ The bounded check catalog stores normalized command identifiers, classified outc
 ## Multi-step workflow memory
 
 A workflow can contain short project topic words, selected preconditions, ordered action categories, existing project-relative file anchors, anonymous event references and normalized catalog-check outcomes. The original host chooses the inspection/edit classifications; a successful check is evidence for that check. Once rejects arbitrary instruction text, absolute or escaping anchors, symlink anchors and obvious sensitive identifiers. A staged summary is eligible only within its original authorized native turn; a complete live checkpoint is required for publication. Open observations are limited to 16 concurrent turns per project, 128 tool observations per turn and two hours. Up to 64 workflows per project can be retained, with a 30-day recall window. Recall also checks source references, scope, configuration and file anchors. Pausing, withdrawing consent, expiration and project forgetting are handled locally. The memory has no command execution capability.
+
+## Module checks and local recovery
+
+Once binds supported checks to an observed project-relative working directory and configuration fingerprints. Independently registered child projects, symlinked or out-of-scope directories, and arbitrary compound shell commands cannot become parent workflow checks.
+
+Explicit local snapshots include the database, project keys and collection-loss markers. Restore creates a new data directory with paused projects, disabled execution grants and schedules, and invalidated open turns. Review consent before resuming. Snapshot directories contain private material; keep them outside shared repositories. Forgetting a project in the live store does not remove separate snapshots.

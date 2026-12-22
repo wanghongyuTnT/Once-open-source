@@ -49,3 +49,7 @@ For supported Bash tool calls, Once records normalized step IDs and a classified
 ## Multi-step workflows
 
 The request hook opens a bounded, project-scoped observation for eligible development intents. Native tool completion events supply anonymous references and tool categories. The host uses `once-workflows` to inspect current observations and stage a structured summary containing topics, enumerated preconditions, ordered steps, optional existing file anchors and successful catalog checks. At the checkpoint Once rechecks event completeness, authorization, configuration, success provenance and revision. The completed workflow is advisory. Matching later development requests receive a short context with a relevant memory. A user correction can update the same topic with fresh evidence and revision matching.
+
+## Module-aware workflow checks and recovery
+
+Schema 15 records the observed working directory of a supported check. Workflow verification matches both the fixed command and its project-relative working directory, including the configuration fingerprints of ancestor modules. Explicit paths can disambiguate related workflows; equal top ranks remain advisory candidates. Local snapshots preserve keys and database evidence, and recovery into a fresh directory pauses projects and closes prior execution authorizations.

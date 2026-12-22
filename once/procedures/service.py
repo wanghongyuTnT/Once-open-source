@@ -5,9 +5,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 
-from once.procedures.commands import BY_CODE, KINDS, outcome, recall_kinds, recognize
+from once.procedures.commands import BY_CODE, KINDS, outcome, recall_kinds, recognize_scoped
 from once.domain.events import valid_reference
 from once.store.database import StoreUnavailable
 from once.store.events import workspace_policy
@@ -24,10 +25,50 @@ _SUCCEEDED = ("host_success", "reported_success")
 _CONFIG_FILES = ("pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini", "ruff.toml", "package.json",
                  "tsconfig.json", "go.mod", "Cargo.toml", "settings.gradle", "settings.gradle.kts",
                  "build.gradle", "build.gradle.kts", "Makefile")
+_WORKDIR_SEGMENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}")
+_WORKDIR_SENSITIVE = re.compile(r"secret|token|password|credential|private[-_]?key|api[-_]?key", re.I)
 
 
-def _fingerprint(policy, key):
-    scope = Path(policy.scope)
+def tool_workdir(connection, policy, workspace, tool_input):
+    """Resolve an observed cwd inside the same explicitly authorized project."""
+    if type(tool_input) is not dict or tool_input.get("run_in_background") not in (None, False):
+        return None
+    root = Path(policy.scope)
+    try:
+        base = Path(workspace).absolute()
+        directories = []
+        for field in ("workdir", "cwd"):
+            value = tool_input.get(field)
+            if value is None:
+                continue
+            if type(value) is not str or not value or len(value) > 4096:
+                return None
+            path = Path(value)
+            directories.append(path if path.is_absolute() else base / path)
+        path = directories[0] if directories else base
+        if any(directory != path for directory in directories) or path.resolve(strict=True) != path:
+            return None
+        if not path.is_relative_to(root) or workspace_policy(connection, path) != policy:
+            return None
+        _, cd = recognize_scoped(tool_input.get("command"))
+        if cd is not None:
+            change = Path(cd)
+            path = change if change.is_absolute() else path / change
+            if path.resolve(strict=True) != path:
+                return None
+        if not path.is_relative_to(root) or not path.is_dir() or workspace_policy(connection, path) != policy:
+            return None
+        relative = path.relative_to(root).as_posix()
+        if relative != "." and (len(relative) > 160 or _WORKDIR_SENSITIVE.search(relative)
+                or any(not _WORKDIR_SEGMENT.fullmatch(part) or part in ("node_modules", "vendor", "dist")
+                       for part in relative.split("/"))):
+            return None
+        return relative
+    except (TypeError, ValueError, OSError, RuntimeError):
+        return None
+
+
+def _config_fingerprint(scope, key):
     directory = os.open(scope, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         info = os.fstat(directory)
@@ -52,6 +93,22 @@ def _fingerprint(policy, key):
         return reference(key, "once-procedure-config-v1", values)
     finally:
         os.close(directory)
+
+
+def _fingerprint(policy, key, workdir="."):
+    root = Path(policy.scope)
+    fingerprint = _config_fingerprint(root, key)
+    if workdir == ".":
+        return fingerprint
+    target = root / workdir
+    if not target.is_relative_to(root) or target.resolve(strict=True) != target:
+        raise ValueError("workspace_drift")
+    directories = []
+    ancestor = root
+    for part in target.relative_to(root).parts:
+        ancestor = ancestor / part
+        directories.append([ancestor.relative_to(root).as_posix(), _config_fingerprint(ancestor, key)])
+    return reference(key, "once-procedure-module-v1", fingerprint, directories)
 
 
 def _policy(connection, workspace):
@@ -83,15 +140,13 @@ class ProcedureService:
         self.store = store
 
     def observe_in_transaction(self, connection, policy, key, event, payload, turn_ref, workspace, now):
-        if not policy.can_learn or Path(workspace).resolve() != Path(policy.scope) or payload.get("tool_name") != "Bash":
+        if not policy.can_learn or payload.get("tool_name") != "Bash":
             return
         tool_input = payload.get("tool_input")
-        if type(tool_input) is not dict:
+        workdir = tool_workdir(connection, policy, workspace, tool_input)
+        if workdir is None:
             return
-        if any(field in tool_input and tool_input[field] not in (None, False, str(workspace))
-               for field in ("workdir", "cwd", "run_in_background")):
-            return
-        spec = recognize(tool_input.get("command"))
+        spec, _ = recognize_scoped(tool_input.get("command"))
         if spec is None:
             return
         tool_id = payload.get("tool_use_id")
@@ -100,7 +155,7 @@ class ProcedureService:
         code, _, report = spec
         result = outcome(event["host"], payload["hook_event_name"], payload.get("tool_response"), report)
         try:
-            fingerprint = _fingerprint(policy, key)
+            fingerprint = _fingerprint(policy, key, workdir)
             tool_ref = reference(key, "once-procedure-tool-v1", event["session_ref"], turn_ref, tool_id)
         except (OSError, ValueError):
             return
@@ -110,10 +165,10 @@ class ProcedureService:
         count = connection.execute("SELECT count(*) FROM procedure_observations WHERE project_id = ?", (project,)).fetchone()[0]
         if count >= MAX_OBSERVATIONS:
             return
-        connection.execute("""INSERT INTO procedure_observations VALUES (?,?,?,?,?,?,?,?,?,?)
+        connection.execute("""INSERT INTO procedure_observations VALUES (?,?,?,?,?,?,?,?,?,?,?)
                               ON CONFLICT DO NOTHING""",
                            (project, event["event_id"], event["session_ref"], turn_ref, tool_ref, code,
-                            result, fingerprint, policy.consent_version, timestamp(now)))
+                            result, fingerprint, policy.consent_version, timestamp(now), workdir))
 
     def finish_in_transaction(self, connection, policy, key, event, turn_ref, payload, now):
         project, session = policy.project_id, event["session_ref"]

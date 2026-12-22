@@ -59,6 +59,7 @@ class PluginLifecycleTest(unittest.TestCase):
         try:
             for table in ("workflow_feedback", "workflow_imports", "workflow_reuse", "workflow_observations", "workflow_turns", "workflows"):
                 connection.execute(f"DROP TABLE {table}")
+            connection.execute("ALTER TABLE procedure_observations DROP COLUMN workdir")
             connection.execute("PRAGMA user_version = 11")
             connection.commit()
         finally:

@@ -11,7 +11,8 @@ import subprocess
 from once.adapters.installation import build_daily_bundle
 from once.adapters.packaging import PLUGIN_VERSION, local_python, validate_marketplace_name
 from once.store import StoreUnavailable
-from once.store.database import SCHEMA_VERSION
+from once.store.backup import backup_data
+from once.store.database import Database, SCHEMA_VERSION
 from once.store.events import workspace_policy
 from once.store.keys import ProjectKeys
 
@@ -35,7 +36,7 @@ def lifecycle_guidance(result):
         "marketplace_conflict": "Inspect the existing marketplace with doctor; choose another --name if needed.",
         "data_directory_conflict": "Keep the data directory reported by doctor or explicitly resolve the existing installation.",
         "data_directory_override": "Use the bound data directory or unset ONCE_DATA_DIR before retrying.",
-        "migration_required": "Back up the Once data directory and run migrate with its --data-dir before updating.",
+        "migration_required": "Close the hosts and retry update with --migration-backup PATH (a new private directory).",
         "newer_schema": "Use a Once version that supports the existing data schema.",
         "unavailable": "Check access to the Once data directory and run doctor.",
         "native_command_failed": "Run doctor, resolve the host plugin-manager error and retry.",
@@ -78,6 +79,9 @@ def data_status(directory, workspace=None):
                         keys.read(policy.key_ref)
                         project = {"state": "registered", "mode": policy.mode,
                                    "paused": policy.paused, "daily": daily is not None}
+                        project["counts"] = {table: connection.execute(
+                            f"SELECT count(*) FROM {table} WHERE project_id = ?", (policy.project_id,)).fetchone()[0]
+                            for table in ("events", "pending_events", "workflows", "procedures")}
                     report["project"] = project
         finally:
             connection.close()
@@ -256,8 +260,9 @@ class NativePlugin:
         except (ValueError, OSError, subprocess.TimeoutExpired):
             return "manual_recovery_required"
 
-    def install(self, root, *, update=False):
+    def install(self, root, *, update=False, migration_backup=None):
         phase = "preflight"
+        snapshot = None
         try:
             source, data, version = self._bundle(Path(root).resolve(), current=True)
             market, plugin = self._inventory()
@@ -273,11 +278,16 @@ class NativePlugin:
             if old_source is not None and old_source != source and not update:
                 raise ValueError("update_required")
             status = data_status(data)
-            if status["state"] not in ("ready", "not_initialized"):
+            migrating = status["state"] == "migration_required" and update and migration_backup is not None
+            if status["state"] not in ("ready", "not_initialized") and not migrating:
                 raise ValueError(status["state"])
             same = old_source == source and plugin and plugin.get("version") == version and plugin.get("enabled") is True
-            if same:
+            if same and not migrating:
                 return {"state": "already_installed", "version": version}
+            if migrating:
+                snapshot = backup_data(data, migration_backup)
+                if snapshot.get("error"):
+                    raise ValueError(snapshot["error"])
             data.mkdir(mode=0o700, parents=True, exist_ok=True)
             if update and old_source != source and old_source is not None:
                 phase = "remove_old_registration"
@@ -287,21 +297,29 @@ class NativePlugin:
             if old_source != source:
                 phase = "register_marketplace"
                 self._market_add(source)
-            phase = "install_plugin"
-            if not self.codex and old_source == source and plugin and plugin.get("enabled") is False:
-                self.run("plugin", "enable", self.plugin, "--scope", "user")
-            self._plugin_add()
+            if not same:
+                phase = "install_plugin"
+                if not self.codex and old_source == source and plugin and plugin.get("enabled") is False:
+                    self.run("plugin", "enable", self.plugin, "--scope", "user")
+                self._plugin_add()
             phase = "verify_installation"
             market, plugin = self._inventory()
             if self._market_source(market) != source or not plugin or plugin.get("version") != version or plugin.get("enabled") is not True:
                 raise ValueError("installation_unverified")
-            return {"state": "updated" if update else "installed", "version": version, "restart_required": True}
+            result = {"state": "updated" if update else "installed", "version": version, "restart_required": True}
+            if migrating:
+                phase = "migrate_data"
+                Database(data, timeout=0.25, create=True)
+                result |= {"schema_version": SCHEMA_VERSION, "migration_backup": snapshot["directory"]}
+            return result
         except ValueError as error:
             result = {"error": str(error), "phase": phase}
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, StoreUnavailable, subprocess.TimeoutExpired):
             result = {"error": "lifecycle_unavailable", "phase": phase}
         if phase != "preflight" and source != old_source:
             result["rollback"] = self._restore_installation(source, old_source, plugin_before)
+        if snapshot and snapshot.get("state") == "backed_up":
+            result["migration_backup"] = snapshot["directory"]
         return result
 
     def uninstall(self):

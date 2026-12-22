@@ -330,6 +330,9 @@ _MIGRATIONS = (
             PRIMARY KEY(project_id, draft_id)
         )""",
     ),
+    (
+        "ALTER TABLE procedure_observations ADD COLUMN workdir TEXT NOT NULL DEFAULT '.'",
+    ),
 )
 
 

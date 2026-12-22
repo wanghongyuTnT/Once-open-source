@@ -29,7 +29,7 @@ class WorkflowTest(unittest.TestCase):
         self.number = 0
 
     def hook(self, name, *, prompt=None, command=None, response=None, host="codex", session="a", turn="one",
-             tool="Bash"):
+             tool="Bash", workdir=None):
         self.number += 1
         payload = {"session_id": session, "hook_event_name": name, "cwd": str(self.work)}
         if host == "codex":
@@ -39,6 +39,8 @@ class WorkflowTest(unittest.TestCase):
         if name.startswith("PostTool"):
             payload.update(tool_name=tool, tool_use_id=f"call-{self.number}",
                            tool_input={"command": command}, tool_response=response)
+            if workdir is not None:
+                payload["tool_input"]["workdir"] = str(workdir)
         observer = codex_observe if host == "codex" else claude_observe
         return observer(io.BytesIO(json.dumps(payload).encode()), self.data, self.work)
 
@@ -69,6 +71,54 @@ class WorkflowTest(unittest.TestCase):
         draft["topics"] = topics
         self.assertEqual(self.submit(request, draft)["state"], "staged")
         self.hook("Stop", **opts)
+
+    def test_module_check_is_bound_to_its_workdir_and_configuration(self):
+        module = self.work / "apps" / "module"
+        module.mkdir(parents=True)
+        (module.parent / "package.json").write_text('{"name":"apps"}')
+        (module / "pyproject.toml").write_text("[project]\nname = 'fixture'\n")
+        req = self.hook("UserPromptSubmit", prompt="Fix validation in module")["event_id"]
+        edit = self.hook("PostToolUse", command="edit source", workdir=module)["event_id"]
+        check = self.hook("PostToolUse", command="python3 -m unittest discover -s tests -q", workdir=module,
+                          response="Ran 2 tests in 0.001s\nOK")["event_id"]
+        draft = {"topics": ["validation"], "preconditions": ["existing_tests"], "steps": [
+            {"action": "edit", "resource": "source", "event_id": edit, "anchor": "source.py"},
+            {"action": "verify", "resource": "tests", "event_id": check}]}
+        self.assertEqual(self.submit(req, draft)["state"], "staged")
+        self.hook("Stop")
+        item = self.recall("Fix validation")["workflows"][0]
+        self.assertEqual(item["steps"][-1]["cwd"], "apps/module")
+        from once.procedures.service import ProcedureService
+        self.assertEqual(ProcedureService(self.store).recall(workspace=self.work, query="tests")["state"], "no_match")
+        opts = {"session": "reuse", "host": "claude-code"}
+        req = self.hook("UserPromptSubmit", prompt="Fix validation", **opts)["event_id"]
+        call = {"workspace": self.work, "request_id": req}
+        plan = self.service.reuse(**call, action="plan")
+        approval = {"ticket": plan["ticket"], "preconditions": ["existing_tests"], "approved": True}
+        self.assertEqual(self.service.reuse(**call, action="confirm", body=approval)["state"], "confirmed")
+        response = {"stdout": "", "stderr": "", "interrupted": False, "isImage": False}
+        self.hook("PostToolUse", command="python3 -m unittest discover -s tests -q", response=response, **opts)
+        self.assertEqual(self.service.reuse(**call, action="verify", body={"ticket": plan["ticket"]})["error"],
+                         "checks_unverified")
+        self.hook("PostToolUse", command="cd apps/module && python3 -m unittest discover -s tests -q", response=response, **opts)
+        self.assertEqual(self.service.reuse(**call, action="verify", body={"ticket": plan["ticket"]})["state"],
+                         "checks_verified")
+        self.hook("Stop", **opts)
+        (module.parent / "package.json").write_text('{"name":"changed"}')
+        self.assertEqual(self.recall("Fix validation")["state"], "no_match")
+
+    def test_workdir_in_independently_registered_project_invalidates_parent_turn(self):
+        module = self.work / "module"
+        module.mkdir()
+        self.store.authorize_project("private-child", module, mode="metadata")
+        request = self.hook("UserPromptSubmit", prompt="Fix validation")["event_id"]
+        self.hook("PostToolUse", command="python3 -m unittest discover", workdir=module,
+                  response="Ran 2 tests in 0.001s\nOK")
+        self.assertEqual(self.service.evidence(workspace=self.work, request_id=request)["error"], "unavailable_request")
+        request = self.hook("UserPromptSubmit", prompt="Fix validation", session="shell-child")["event_id"]
+        self.hook("PostToolUse", command="cd module && python3 -m unittest discover", session="shell-child",
+                  response="Ran 2 tests in 0.001s\nOK")
+        self.assertEqual(self.service.evidence(workspace=self.work, request_id=request)["error"], "unavailable_request")
 
     def test_guarded_reuse_checks_baseline_approval_and_fresh_check(self):
         self.learn_topics("training", ["validation"])
@@ -244,6 +294,32 @@ class WorkflowTest(unittest.TestCase):
         exact = self.recall(ranked[0]["workflow_id"])
         self.assertEqual(exact["workflows"], ranked[:1])
         self.assertEqual(self.recall("a" * 64)["state"], "no_match")
+
+    def test_explicit_paths_disambiguate_and_equal_matches_do_not_select_a_plan(self):
+        self.learn_topics("api", ["validation", "api"])
+        (self.work / "view.py").write_text("value = 1\n")
+        request, draft, opts = self.observe(session="ui")
+        draft["topics"] = ["validation", "ui"]
+        for step in draft["steps"][:2]:
+            step["anchor"] = "view.py"
+        self.assertEqual(self.submit(request, draft)["state"], "staged")
+        self.hook("Stop", **opts)
+        self.assertEqual(self.recall("Fix validation")["state"], "ambiguous")
+        req = self.hook("UserPromptSubmit", prompt="Fix validation", session="ambiguous")["event_id"]
+        self.assertEqual(self.service.reuse(workspace=self.work, request_id=req, action="plan")["error"],
+                         "no_selected_workflow")
+        result = self.recall("Fix validation in view.py")
+        self.assertEqual(result["state"], "matched")
+        self.assertEqual(result["workflows"][0]["topics"], ["ui", "validation"])
+        self.assertEqual(self.recall("Fix validation in unrelated.py")["state"], "no_match")
+        self.assertEqual(self.recall("Fix validation in ../external.py")["state"], "no_match")
+        self.assertEqual(self.recall("Fix validation in /tmp/source.py")["state"], "no_match")
+        self.assertEqual(self.recall(f"Fix validation in {self.work / 'view.py'}")["state"], "matched")
+
+    def test_natural_bug_report_can_recall_but_explanation_remains_silent(self):
+        self.learn_topics("training", ["validation"])
+        self.assertEqual(self.recall("Validation is broken")["state"], "matched")
+        self.assertEqual(self.recall("Explain why validation is broken")["state"], "no_match")
 
     def test_local_semantic_recall_is_opt_in_and_below_literal_matches(self):
         self.learn_topics("older", ["validation", "参数校验"])

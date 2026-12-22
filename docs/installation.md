@@ -34,7 +34,7 @@ Restart the host. In Codex, review the bundled hooks through the host’s native
 From the repository:
 
 ```bash
-python3 -m once build-daily-bundle ./dist/once-daily-0.18.0 \
+python3 -m once build-daily-bundle ./dist/once-daily-0.21.0 \
   --shared-data-dir "$HOME/.local/share/once/data"
 ```
 
@@ -49,7 +49,7 @@ mkdir -p -m 700 "$HOME/.local/share/once/data"
 ### Codex
 
 ```bash
-codex plugin marketplace add "$(pwd)/dist/once-daily-0.18.0/codex"
+codex plugin marketplace add "$(pwd)/dist/once-daily-0.21.0/codex"
 codex plugin add once@once-local
 ```
 
@@ -58,7 +58,7 @@ Review the bundled hooks through the host's hook review flow and start a new ses
 ### Claude Code
 
 ```bash
-claude plugin marketplace add "$(pwd)/dist/once-daily-0.18.0/claude"
+claude plugin marketplace add "$(pwd)/dist/once-daily-0.21.0/claude"
 claude plugin install once@once-local --scope user
 ```
 
@@ -77,9 +77,20 @@ For manual setup, use the [CLI](usage.md). Existing registered projects must exp
 
 Once can prepare and validate a capability candidate for a supported successful task. The user explicitly approves activation. Later relevant requests can receive context for the appropriate Skill; actual file writes require the version-specific authorization and per-run confirmation.
 
-## Upgrade from 0.11.0–0.16.0
+## Upgrade from earlier preview versions
 
-Get the [v0.18.0 source](https://github.com/wanghongyuTnT/Once-open-source/releases/tag/v0.18.0) and run `python3 -m once --version` from that directory. Run `doctor` against your workspace, then update each installed host. Versions 0.11.0 through 0.18.0 use schema 14. For earlier versions, follow the migration status reported by `doctor`. Restart both hosts after updating. Keep the previous source bundle available until both upgrades succeed. If registration or installation of a new version fails, Once attempts to restore the previous registration and reports the rollback status. Run doctor if manual recovery is needed.
+Get the [v0.21.0 source](https://github.com/wanghongyuTnT/Once-open-source/releases/tag/v0.21.0) or its version-pinned install script. Close both hosts before updating. Versions 0.11.0 through 0.18.0 use schema 14; version 0.21.0 uses schema 15. `doctor` reports whether migration is required.
+
+For a schema 14 data directory, choose a **new private backup directory** and run:
+
+```bash
+python3 -m once update --host codex --migration-backup "$HOME/once-schema14-backup"
+python3 -m once update --host claude-code
+```
+
+Use the installed hosts only. The installer snapshots the previous data, verifies the native plugin update, then performs the database migration. With the version-pinned script, the equivalent first command is `sh install.sh update --host codex --migration-backup <new-private-directory>`. If the installation fails before migration, Once attempts to restore the previous plugin registration and keeps the original database. Review its rollback state and run doctor before retrying. For an already-compatible schema, the usual update command is sufficient. Restart the hosts and review their permissions.
+
+Backups contain private project keys and structured local data. Keep them outside repositories and shareable folders.
 
 ## Diagnose, update, or uninstall
 
@@ -89,13 +100,24 @@ python3 -m once update --host codex
 python3 -m once uninstall --host codex
 ```
 
-Substitute `claude-code` for the Claude Code profile. `doctor` reports host and plugin state, data binding, schema compatibility, and whether daily mode is enabled for the workspace. Hook trust is reviewed inside Codex. If the database reports `migration_required`, migrate it explicitly with `python3 -m once --data-dir <directory> migrate`, then retry the update.
+Substitute `claude-code` for the Claude Code profile. `doctor` reports host and plugin state, data binding, schema compatibility, and whether daily mode is enabled for the workspace. Hook trust is reviewed inside Codex. If the database reports `migration_required`, follow the migration-backup update steps above. The project status includes local event, pending event, workflow and procedure counts.
 
 Run `update` from the new source checkout. It reuses the registered bundle’s data directory and re-registers the local source. The existing source bundle must still be readable. If a native command fails after registration changes, retry the same update command. Restart the host and review its hooks or permissions after updating. For host CLI details, see [Codex plugins](https://developers.openai.com/codex/plugins) and [Claude Code plugins reference](https://code.claude.com/docs/en/plugins-reference).
 
 To stop daily integration in one project, use the project Skill or `disable-daily`. `uninstall` removes the selected host’s Once plugin and local marketplace and preserves the shared data directory. Restart any running host sessions after removal.
 
 Project data maintenance is explicit. See [privacy and execution boundaries](privacy.md) for retention and forgetting.
+
+## Local backup and recovery
+
+Close the hosts before taking a snapshot. For the bound data directory, run the CLI with its `--data-dir` if it differs from the default:
+
+```bash
+python3 -m once backup-data "$HOME/once-private-snapshot"
+python3 -m once restore-data "$HOME/once-private-snapshot" "$HOME/once-recovered-data"
+```
+
+Both commands require a new destination. Restore pauses all projects and disables previous execution grants and schedules; it does not overwrite the original directory. Review the restored project's scope and authorization before resuming. To switch an installed host to the recovered data directory, uninstall the old plugin registration, install with `--data-dir` pointing to the recovered directory and restart the host. Existing directories and project paths remain under the user's control. Delete obsolete private snapshots separately when forgetting data.
 
 After enabling evidence mode, keep using the original agent for ordinary development. Eligible development requests can carry Once workflow context; the host uses the bundled `once-workflows` Skill when it completes a genuinely reusable task with a supported successful check. No separate conversation is required. The host may make two local CLI calls to read observations and submit the structured summary.
 
@@ -105,7 +127,8 @@ After enabling evidence mode, keep using the original agent for ordinary develop
 python3 -B -m unittest discover -s tests -v
 python3 -B tools/probe_workflows.py
 python3 -B tools/probe_workflows.py --paired-pilot
-python3 -B tools/probe_lifecycle.py --previous-source /path/to/trusted-0.11.0-source
+python3 -B tools/probe_lifecycle.py --previous-source /path/to/trusted-0.18.0-source
+python3 -B tools/probe_hook_budget.py
 ```
 
-The workflow probe learns from a synthetic change, recalls it across hosts, corrects it, verifies the reused checks, and records feedback. The lifecycle probe builds the earlier source to exercise the upgrade and compares shared database bytes before and after. The native probes require both host CLIs on macOS.
+The workflow probe learns from a synthetic change, recalls it across hosts, corrects it, verifies the reused checks, and records feedback. The lifecycle probe builds the earlier source to exercise native updates, migration backups and rollback. The Hook budget probe invokes bundled Hook subprocesses against synthetic inputs and measures latency and failure handling. The native probes require both host CLIs on macOS.

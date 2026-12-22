@@ -1,19 +1,19 @@
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from pathlib import Path
 from subprocess import TimeoutExpired
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
 from once.evaluation.workflow_pilot import prepare, report
+from once.evaluation.workflow_receipts import WorkflowReceipts
 from tools.probe_workflows import _run_pilot_turn
 
 
 class WorkflowPilotTest(unittest.TestCase):
     def test_planned_receipt_is_bound_to_case_arm_and_control(self):
-        samples = {"schema_version": 1, "authorization_ref": "approved-01",
-                   "training": [{"id": "learn", "family": "old", "date": "2026-01-01"}],
-                   "holdout": [{"id": "positive", "family": "new", "date": "2026-01-02", "expected": "match"}],
-                   "controls": {host: {"host_version": "1.0", "model": "model", "permissions": "isolated"}
-                                for host in ("codex", "claude-code")}}
+        samples = self.samples
         plan = prepare(samples, repetitions=2)
         self.assertEqual(prepare(samples, repetitions=2), plan)
         self.assertEqual(len(plan["runs"]), 8)
@@ -35,8 +35,42 @@ class WorkflowPilotTest(unittest.TestCase):
             bad = samples | {"holdout": [samples["holdout"][0] | change]}
             with self.assertRaisesRegex(ValueError, "training_leakage"):
                 prepare(bad)
+    def test_local_receipts_are_idempotent_and_bound_to_their_plan(self):
+        samples = self.samples
+        plan = prepare(samples, repetitions=2)
+        run = plan["runs"][0]
+        observation = {"suggestion": "none", "task_passed": True, "wall_seconds": 1,
+                       "human_minutes": None, "cost": None}
+        result = report(plan["suite"], [run | observation], plan=plan, samples=samples)
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "receipts"
+            ledger = WorkflowReceipts(plan, samples, directory)
+            self.assertEqual(ledger.report()["recorded"], 0)
+            self.assertFalse(directory.exists())
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                results = list(pool.map(lambda _: ledger.record(run["run_id"], observation)["state"], range(4)))
+            self.assertCountEqual(results, ["recorded", "duplicate", "duplicate", "duplicate"])
+            with self.assertRaisesRegex(ValueError, "receipt_conflict"):
+                ledger.record(run["run_id"], observation | {"task_passed": False})
+            with self.assertRaisesRegex(ValueError, "invalid_observation"):
+                ledger.record(run["run_id"], observation | {"controls": run["controls"]})
+            with self.assertRaisesRegex(ValueError, "unknown_run"):
+                ledger.record("../outside", observation)
+            self.assertEqual(ledger.report(), result)
+            other_plan = prepare(samples | {"authorization_ref": "approved-02"}, repetitions=2)
+            with self.assertRaisesRegex(ValueError, "ledger_plan_mismatch"):
+                WorkflowReceipts(other_plan, samples | {"authorization_ref": "approved-02"}, directory).report()
+            receipt = directory / f"{run['run_id']}.json"
+            receipt.write_text("{}")
+            with self.assertRaisesRegex(ValueError, "invalid_receipt"):
+                ledger.report()
 
     def setUp(self):
+        self.samples = {"schema_version": 1, "authorization_ref": "approved-01",
+                   "training": [{"id": "learn", "family": "old", "date": "2026-01-01"}],
+                   "holdout": [{"id": "positive", "family": "new", "date": "2026-01-02", "expected": "match"}],
+                   "controls": {host: {"host_version": "1.0", "model": "model", "permissions": "isolated"}
+                                for host in ("codex", "claude-code")}}
         self.suite = {
             "schema_version": 1, "source": "synthetic", "authorization_ref": None,
             "cases": [{"id": "positive", "expected": "match"}, {"id": "negative", "expected": "silent"}],

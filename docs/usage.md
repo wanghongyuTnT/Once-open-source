@@ -169,3 +169,14 @@ python3 -m once workflow-pilot-report --plan plan.json --samples samples.json --
 ```
 
 Run the assignments in the generated order. Copy the `run_id`, `case_id`, `attempt`, `arm`, and `controls` values into each receipt and add the measured fields from the paired pilot format. Keep the original sample manifest for report validation. The report regenerates the plan, checks receipt assignments, and lists missing run IDs. Legacy receipts can still use `--suite`. Keep the plan, sample manifest and any supporting evidence in the approved local trial workspace.
+
+### Record observations one at a time
+
+Use the plan’s `run_id` to record each observation. The command reads `suggestion`, `task_passed`, `wall_seconds`, `human_minutes`, `cost` and optional `execution` from stdin and fills in the assignment fields from the plan. Use the paired pilot format for those values and null for unmeasured metrics.
+
+```bash
+python3 -m once workflow-pilot-record --plan plan.json --samples samples.json --receipt-dir receipts --run-id "$RUN_ID" < observation.json
+python3 -m once workflow-pilot-report --plan plan.json --samples samples.json --receipt-dir receipts
+```
+
+The parent directory must exist. The recorder creates a private receipt directory on first use and binds it to the plan. Identical submissions return `duplicate`, and conflicting submissions fail. You can report before recording or resume reporting at any point. Keep the original manifest and plan with the directory. Batch reports can still read a JSON array through `--receipts`.

@@ -32,7 +32,7 @@ Restart the host. In Codex, review the bundled hooks through the host’s native
 From the repository:
 
 ```bash
-python3 -m once build-daily-bundle ./dist/once-daily-0.14.0 \
+python3 -m once build-daily-bundle ./dist/once-daily-0.15.0 \
   --shared-data-dir "$HOME/.local/share/once/data"
 ```
 
@@ -47,7 +47,7 @@ mkdir -p -m 700 "$HOME/.local/share/once/data"
 ### Codex
 
 ```bash
-codex plugin marketplace add "$(pwd)/dist/once-daily-0.14.0/codex"
+codex plugin marketplace add "$(pwd)/dist/once-daily-0.15.0/codex"
 codex plugin add once@once-local
 ```
 
@@ -56,7 +56,7 @@ Review the bundled hooks through the host's hook review flow and start a new ses
 ### Claude Code
 
 ```bash
-claude plugin marketplace add "$(pwd)/dist/once-daily-0.14.0/claude"
+claude plugin marketplace add "$(pwd)/dist/once-daily-0.15.0/claude"
 claude plugin install once@once-local --scope user
 ```
 
@@ -75,9 +75,9 @@ For manual setup, use the [CLI](usage.md). Existing registered projects must exp
 
 Once can prepare and validate a capability candidate for a supported successful task. The user explicitly approves activation. Later relevant requests can receive context for the appropriate Skill; actual file writes require the version-specific authorization and per-run confirmation.
 
-## Upgrade from 0.11.0–0.13.0
+## Upgrade from 0.11.0–0.14.0
 
-Get the [v0.14.0 source](https://github.com/wanghongyuTnT/Once-open-source/releases/tag/v0.14.0) and run `python3 -m once --version` from that directory. Run `doctor` against your workspace, then update each installed host. Versions 0.11.0 through 0.14.0 use schema 14. For earlier versions, follow the migration status reported by `doctor`. Restart both hosts after updating. Keep the previous source directory available until both upgrades succeed.
+Get the [v0.15.0 source](https://github.com/wanghongyuTnT/Once-open-source/releases/tag/v0.15.0) and run `python3 -m once --version` from that directory. Run `doctor` against your workspace, then update each installed host. Versions 0.11.0 through 0.15.0 use schema 14. For earlier versions, follow the migration status reported by `doctor`. Restart both hosts after updating. Keep the previous source directory available until both upgrades succeed.
 
 ## Diagnose, update, or uninstall
 

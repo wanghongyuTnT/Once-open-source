@@ -141,16 +141,18 @@ def _pairs(cases, lookup, host):
     return result
 
 
+def planned_assignments(suite, plan, samples):
+    if type(plan) is not dict or samples is None:
+        raise ValueError("plan_mismatch")
+    expected = prepare(samples, repetitions=suite.get("repetitions", 1))
+    if digest(plan) != digest(expected) or digest(suite) != digest(expected["suite"]):
+        raise ValueError("plan_mismatch")
+    return {row["run_id"]: row for row in expected["runs"]}
+
+
 def report(suite, receipts, *, plan=None, samples=None):
     cases = _cases(suite)
-    assignments = None
-    if plan is not None or samples is not None:
-        if type(plan) is not dict or samples is None:
-            raise ValueError("plan_mismatch")
-        expected = prepare(samples, repetitions=suite.get("repetitions", 1))
-        if digest(plan) != digest(expected) or digest(suite) != digest(expected["suite"]):
-            raise ValueError("plan_mismatch")
-        assignments = {row["run_id"]: row for row in plan["runs"]}
+    assignments = planned_assignments(suite, plan, samples) if plan is not None or samples is not None else None
     planned = len(HOSTS) * len(ARMS) * len(cases)
     if type(receipts) is not list or len(receipts) > max(2000, planned * 2):
         raise ValueError("invalid_receipts")

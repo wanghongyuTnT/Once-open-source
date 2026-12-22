@@ -149,10 +149,12 @@ Upgrading from 0.9.0 requires `python3 -m once --data-dir <directory> migrate` b
 The paired pilot compares the baseline workflow with Once under the same host version, model and permissions. The synthetic probe uses a local model fixture, resets the workspace before each arm, records elapsed CLI time, and compares the resulting file bytes. It leaves human minutes and dollar cost unknown.
 
 ```bash
-python3 -B tools/probe_workflows.py --paired-pilot
+python3 -B tools/probe_workflows.py --paired-pilot --repetitions 3
 python3 -m once workflow-pilot-report --suite suite.json --receipts receipts.json
 ```
 
 Use the `suite` and `receipts` members from the probe output as separate JSON files to replay the report. A suite uses schema version 1 and case IDs labeled `match` or `silent`. For a production pilot, use `source: pilot` and a de-identified `authorization_ref` checked by the pilot owner. Reserve distinct evaluation tasks that were absent from training. Use the same independent task acceptance checks for both arms and enter their results as `task_passed`.
 
 Record one receipt per case, host and arm. Use `baseline` or `once` for `arm` and provide `host`, `host_version`, `model`, and `permissions` in `controls`. `suggestion` takes `relevant`, `irrelevant`, `none`, or null. `wall_seconds`, `human_minutes`, and `cost` are measured per run, with `cost` in USD. Use null for any unmeasured values. Paired savings use positive cases that both arms passed. The report exposes the number of known observations and planned cases for each metric.
+
+Set `repetitions` in the suite to plan 1–10 paired attempts. In each receipt, `attempt` identifies the repetition and `execution` records `completed`, `timeout`, or `host_error`. Older suites and receipts default to one completed attempt. Timeouts and host errors require `task_passed: false`. Keep `suggestion` null when the host response could not be observed. Repeated synthetic runs measure variability on the same tasks. Use distinct holdouts for a production pilot.

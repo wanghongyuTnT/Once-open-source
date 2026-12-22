@@ -1,7 +1,10 @@
 from copy import deepcopy
+from subprocess import TimeoutExpired
+from types import SimpleNamespace
 import unittest
 
 from once.evaluation.workflow_pilot import report
+from tools.probe_workflows import _run_pilot_turn
 
 
 class WorkflowPilotTest(unittest.TestCase):
@@ -47,3 +50,35 @@ class WorkflowPilotTest(unittest.TestCase):
         self.assertEqual(arm["recall"]["rate"], 0)
         self.assertEqual(arm["false_suggestion"]["rate"], 1)
         self.assertEqual(arm["irrelevant_suggestions"], 1)
+
+    def test_repetitions_pair_within_attempt_and_keep_timeouts_in_denominator(self):
+        suite = self.suite | {"repetitions": 2}
+        baseline = self.row | {"arm": "baseline", "attempt": 1, "wall_seconds": 20}
+        success = self.row | {"attempt": 1}
+        timeout = self.row | {"attempt": 2, "execution": "timeout", "suggestion": None, "task_passed": False}
+        result = report(suite, [baseline, success, timeout])
+        host = result["hosts"]["codex"]
+        self.assertEqual(result["planned"], 16)
+        self.assertEqual(host["arms"]["once"]["execution"]["timeout"], 1)
+        self.assertEqual(host["pairs"]["wall_seconds"], {"known": 1, "planned": 2, "median_saved": 10})
+        with self.assertRaisesRegex(ValueError, "invalid_receipt"):
+            report(suite, [timeout | {"task_passed": True}])
+        with self.assertRaisesRegex(ValueError, "invalid_receipt"):
+            report(suite, [success | {"attempt": 3}])
+
+    def test_runner_preserves_observed_suggestion_and_clears_previous_turn(self):
+        model = SimpleNamespace(workflow_packet={"stale": True})
+
+        def timeout(**kwargs):
+            raise TimeoutExpired("fixture", 1)
+
+        def host_error(**kwargs):
+            model.workflow_packet = {"workflows": [{"workflow_id": "observed"}]}
+            raise RuntimeError("private diagnostic")
+
+        execution, elapsed, packet = _run_pilot_turn(timeout, model, "example", None)
+        self.assertEqual((execution, packet), ("timeout", None))
+        self.assertGreaterEqual(elapsed, 0)
+        execution, _, packet = _run_pilot_turn(host_error, model, "example", None)
+        self.assertEqual(execution, "host_error")
+        self.assertEqual(packet["workflows"][0]["workflow_id"], "observed")

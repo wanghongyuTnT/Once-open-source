@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "authorization_ref": "replace-with-approved-reference",
+  "training": [
+    {"id": "learning-01", "family": "learning-family-01", "date": "2026-01-01"}
+  ],
+  "holdout": [
+    {"id": "holdout-01", "family": "holdout-family-01", "date": "2026-02-01", "expected": "match"},
+    {"id": "holdout-02", "family": "holdout-family-02", "date": "2026-02-02", "expected": "silent"}
+  ],
+  "controls": {
+    "codex": {"host_version": "replace-version", "model": "replace-model", "permissions": "replace-permissions"},
+    "claude-code": {"host_version": "replace-version", "model": "replace-model", "permissions": "replace-permissions"}
+  }
+}

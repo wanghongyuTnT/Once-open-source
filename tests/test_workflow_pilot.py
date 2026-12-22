@@ -3,11 +3,39 @@ from subprocess import TimeoutExpired
 from types import SimpleNamespace
 import unittest
 
-from once.evaluation.workflow_pilot import report
+from once.evaluation.workflow_pilot import prepare, report
 from tools.probe_workflows import _run_pilot_turn
 
 
 class WorkflowPilotTest(unittest.TestCase):
+    def test_planned_receipt_is_bound_to_case_arm_and_control(self):
+        samples = {"schema_version": 1, "authorization_ref": "approved-01",
+                   "training": [{"id": "learn", "family": "old", "date": "2026-01-01"}],
+                   "holdout": [{"id": "positive", "family": "new", "date": "2026-01-02", "expected": "match"}],
+                   "controls": {host: {"host_version": "1.0", "model": "model", "permissions": "isolated"}
+                                for host in ("codex", "claude-code")}}
+        plan = prepare(samples, repetitions=2)
+        self.assertEqual(prepare(samples, repetitions=2), plan)
+        self.assertEqual(len(plan["runs"]), 8)
+        run = plan["runs"][0]
+        row = {name: run[name] for name in ("case_id", "attempt", "arm", "controls", "run_id")}
+        row |= {"suggestion": "none", "task_passed": True, "wall_seconds": 1, "human_minutes": None, "cost": None}
+        result = report(plan["suite"], [row], plan=plan, samples=samples)
+        self.assertEqual(result["recorded"], 1)
+        self.assertEqual(result["missing_run_ids"], [item["run_id"] for item in plan["runs"][1:]])
+        self.assertEqual(report(plan["suite"], [row, deepcopy(row)], plan=plan, samples=samples)["recorded"], 1)
+        with self.assertRaisesRegex(ValueError, "plan_required"):
+            report(plan["suite"], [row])
+        with self.assertRaisesRegex(ValueError, "assignment_mismatch"):
+            report(plan["suite"], [row | {"arm": "once" if row["arm"] == "baseline" else "baseline"}],
+                   plan=plan, samples=samples)
+        with self.assertRaisesRegex(ValueError, "plan_mismatch"):
+            report(plan["suite"], [row], plan=plan | {"runs": plan["runs"][1:]}, samples=samples)
+        for change in ({"family": "old"}, {"date": "2026-01-01"}):
+            bad = samples | {"holdout": [samples["holdout"][0] | change]}
+            with self.assertRaisesRegex(ValueError, "training_leakage"):
+                prepare(bad)
+
     def setUp(self):
         self.suite = {
             "schema_version": 1, "source": "synthetic", "authorization_ref": None,

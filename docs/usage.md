@@ -158,3 +158,14 @@ Use the `suite` and `receipts` members from the probe output as separate JSON fi
 Record one receipt per case, host and arm. Use `baseline` or `once` for `arm` and provide `host`, `host_version`, `model`, and `permissions` in `controls`. `suggestion` takes `relevant`, `irrelevant`, `none`, or null. `wall_seconds`, `human_minutes`, and `cost` are measured per run, with `cost` in USD. Use null for any unmeasured values. Paired savings use positive cases that both arms passed. The report exposes the number of known observations and planned cases for each metric.
 
 Set `repetitions` in the suite to plan 1–10 paired attempts. In each receipt, `attempt` identifies the repetition and `execution` records `completed`, `timeout`, or `host_error`. Older suites and receipts default to one completed attempt. Timeouts and host errors require `task_passed: false`. Keep `suggestion` null when the host response could not be observed. Repeated synthetic runs measure variability on the same tasks. Use distinct holdouts for a production pilot.
+
+## Prepare an authorized pilot
+
+Copy the [sample manifest template](../examples/pilot/workflow-samples-template.json). Replace the placeholders with an approved authorization reference, de-identified sample IDs, dates, families, and the two hosts’ actual controls. Give near-duplicate tasks the same family. Training dates must precede all holdout dates, and families must stay in one split. The pilot owner checks permission, sample identity and independent acceptance evidence.
+
+```bash
+python3 -m once workflow-pilot-prepare --samples samples.json --repetitions 2 > plan.json
+python3 -m once workflow-pilot-report --plan plan.json --samples samples.json --receipts receipts.json
+```
+
+Run the assignments in the generated order. Copy the `run_id`, `case_id`, `attempt`, `arm`, and `controls` values into each receipt and add the measured fields from the paired pilot format. Keep the original sample manifest for report validation. The report regenerates the plan, checks receipt assignments, and lists missing run IDs. Legacy receipts can still use `--suite`. Keep the plan, sample manifest and any supporting evidence in the approved local trial workspace.

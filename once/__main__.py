@@ -30,6 +30,7 @@ from once.bridge.execution import ExecutionService
 from once.bridge.reuse import ReuseService
 from once.evaluation.pilot import PilotExperiment, load_json
 from once.evaluation.workflow_pilot import report as workflow_pilot_report
+from once.evaluation.workflow_pilot import prepare as prepare_workflow_pilot
 from once.scheduler.service import SchedulerService
 from once.procedures.service import ProcedureService
 from once.procedures.workflows import WorkflowService
@@ -199,8 +200,13 @@ def _parser() -> argparse.ArgumentParser:
         if name.endswith("marketplace") or name == "build-daily-bundle":
             package.add_argument("--name", default="once-local")
     workflow_pilot = commands.add_parser("workflow-pilot-report")
-    workflow_pilot.add_argument("--suite", required=True)
+    workflow_pilot.add_argument("--suite")
     workflow_pilot.add_argument("--receipts", required=True)
+    workflow_pilot.add_argument("--plan")
+    workflow_pilot.add_argument("--samples")
+    pilot_plan = commands.add_parser("workflow-pilot-prepare")
+    pilot_plan.add_argument("--samples", required=True)
+    pilot_plan.add_argument("--repetitions", type=int, default=1)
     for name in ("pilot-prepare", "pilot-record", "pilot-report"):
         pilot = commands.add_parser(name)
         pilot.add_argument("--suite", required=True)
@@ -278,8 +284,18 @@ def _run_schedule(store, args):
 
 
 def _run(args) -> dict | list:
+    if args.command == "workflow-pilot-prepare":
+        return prepare_workflow_pilot(load_json(args.samples), repetitions=args.repetitions)
     if args.command == "workflow-pilot-report":
-        return workflow_pilot_report(load_json(args.suite), load_json(args.receipts))
+        if bool(args.plan) != bool(args.samples) or bool(args.plan) == bool(args.suite):
+            raise ValueError("provide_suite_or_plan_and_samples")
+        if args.suite:
+            return workflow_pilot_report(load_json(args.suite), load_json(args.receipts))
+        plan = load_json(args.plan)
+        if type(plan) is not dict or "suite" not in plan:
+            raise ValueError("plan_mismatch")
+        return workflow_pilot_report(plan["suite"], load_json(args.receipts),
+                                     plan=plan, samples=load_json(args.samples))
     if args.command in ("install", "update", "doctor", "uninstall"):
         host = NativePlugin(args.host, args.name)
         if args.command == "uninstall":

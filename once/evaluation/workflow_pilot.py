@@ -5,13 +5,57 @@ from statistics import median
 from once.domain.canonical import digest
 from once.domain.events import HOSTS, valid_identifier
 from once.evaluation.metrics import nonnegative
-from once.evaluation.pilot import _control_label
+from once.evaluation.pilot import _control_label, _valid_date
 
 
 ARMS = ("baseline", "once")
 MEASURES = ("wall_seconds", "human_minutes", "cost")
 EXECUTIONS = ("completed", "timeout", "host_error")
 MAX_REPETITIONS = 10
+
+
+def prepare(samples, *, repetitions=1):
+    fields = {"schema_version", "authorization_ref", "training", "holdout", "controls"}
+    if (type(samples) is not dict or set(samples) != fields
+            or type(samples["schema_version"]) is not int or samples["schema_version"] != 1
+            or not valid_identifier(samples["authorization_ref"])
+            or type(samples["controls"]) is not dict or set(samples["controls"]) != set(HOSTS)):
+        raise ValueError("invalid_samples")
+    for control in samples["controls"].values():
+        if (type(control) is not dict or set(control) != {"host_version", "model", "permissions"}
+                or not all(map(_control_label, control.values()))):
+            raise ValueError("invalid_samples")
+    ids = set()
+    for split in ("training", "holdout"):
+        rows = samples[split]
+        expected_fields = {"id", "family", "date"} | ({"expected"} if split == "holdout" else set())
+        if type(rows) is not list or not 1 <= len(rows) <= 200:
+            raise ValueError("invalid_samples")
+        for row in rows:
+            if (type(row) is not dict or set(row) != expected_fields or not valid_identifier(row["id"])
+                    or row["id"] in ids or not valid_identifier(row["family"]) or not _valid_date(row["date"])):
+                raise ValueError("invalid_samples")
+            ids.add(row["id"])
+    training, holdout = samples["training"], samples["holdout"]
+    if ({row["family"] for row in training} & {row["family"] for row in holdout}
+            or max(row["date"] for row in training) >= min(row["date"] for row in holdout)):
+        raise ValueError("training_leakage")
+    suite = {"schema_version": 1, "source": "pilot", "authorization_ref": samples["authorization_ref"],
+             "repetitions": repetitions,
+             "cases": [{"id": row["id"], "expected": row["expected"]} for row in holdout]}
+    cases = _cases(suite)
+    if len(cases) * len(HOSTS) * len(ARMS) > 4000:
+        raise ValueError("plan_too_large")
+    runs = []
+    samples_digest = digest(samples)
+    for host_index, host in enumerate(HOSTS):
+        controls = {"host": host} | samples["controls"][host]
+        for position, (case, attempt) in enumerate(cases):
+            order = ARMS if (host_index + attempt + position // repetitions) % 2 else ARMS[::-1]
+            for arm in order:
+                row = {"case_id": case, "attempt": attempt, "arm": arm, "controls": controls}
+                runs.append(row | {"run_id": digest([samples_digest, repetitions, row])})
+    return {"schema_version": 1, "samples_digest": samples_digest, "suite": suite, "runs": runs}
 
 
 def _cases(suite):
@@ -39,7 +83,7 @@ def _cases(suite):
 
 def _receipt(row, cases):
     fields = {"case_id", "arm", "controls", "suggestion", "task_passed", *MEASURES}
-    if (type(row) is not dict or not fields <= set(row) <= fields | {"attempt", "execution"}
+    if (type(row) is not dict or not fields <= set(row) <= fields | {"attempt", "execution", "run_id"}
             or not valid_identifier(row["case_id"]) or row["arm"] not in ARMS
             or row["suggestion"] not in ("relevant", "irrelevant", "none", None)
             or row["task_passed"] is not None and type(row["task_passed"]) is not bool
@@ -97,14 +141,30 @@ def _pairs(cases, lookup, host):
     return result
 
 
-def report(suite, receipts):
+def report(suite, receipts, *, plan=None, samples=None):
     cases = _cases(suite)
+    assignments = None
+    if plan is not None or samples is not None:
+        if type(plan) is not dict or samples is None:
+            raise ValueError("plan_mismatch")
+        expected = prepare(samples, repetitions=suite.get("repetitions", 1))
+        if digest(plan) != digest(expected) or digest(suite) != digest(expected["suite"]):
+            raise ValueError("plan_mismatch")
+        assignments = {row["run_id"]: row for row in plan["runs"]}
     planned = len(HOSTS) * len(ARMS) * len(cases)
     if type(receipts) is not list or len(receipts) > max(2000, planned * 2):
         raise ValueError("invalid_receipts")
     lookup, controls_by_host = {}, {}
     for row in receipts:
         key, row = _receipt(row, cases)
+        if assignments is not None:
+            identifier = row.get("run_id")
+            if type(identifier) is not str or assignments.get(identifier) != {
+                    name: row[name] for name in ("case_id", "attempt", "arm", "controls", "run_id")
+                    if name in row}:
+                raise ValueError("assignment_mismatch")
+        elif "run_id" in row:
+            raise ValueError("plan_required")
         host = key[0]
         controls = controls_by_host.setdefault(host, row["controls"])
         if controls != row["controls"]:
@@ -118,4 +178,8 @@ def report(suite, receipts):
         hosts[host] = {"controls": controls_by_host.get(host), "arms": arms, "pairs": _pairs(cases, lookup, host)}
     return {"schema_version": 1, "suite_digest": digest(suite), "source": suite["source"],
             "state": "complete" if len(lookup) == planned else "incomplete",
-            "recorded": len(lookup), "planned": planned, "cost_currency": "USD", "hosts": hosts}
+            "recorded": len(lookup), "planned": planned, "cost_currency": "USD", "hosts": hosts,
+            "plan_digest": digest(plan) if assignments is not None else None,
+            "missing_run_ids": ([row["run_id"] for row in plan["runs"]
+                                 if (row["controls"]["host"], (row["case_id"], row["attempt"]), row["arm"]) not in lookup]
+                                if assignments is not None else None)}

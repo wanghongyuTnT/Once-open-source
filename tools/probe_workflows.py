@@ -159,7 +159,6 @@ def task(model, *, field, expression, value, expected, learn, use_memory=False, 
         plan = command(model.plugin_path, "workflow-reuse", "plan", "--workspace", str(model.workspace),
                        "--request-id", current["request_id"])
         commands[position:position] = [(plan, "planned"), ("WORKFLOW_REUSE_confirm", "confirmed")]
-        commands.append(("WORKFLOW_REUSE_verify", "checks_verified"))
     return commands
 
 
@@ -219,7 +218,7 @@ def run(root, codex_model, claude_model):
                 factory=lambda _: task(codex_model, field="normalize_label", expression="value.upper()", value="ok",
                                        expected="OK", learn=False, use_memory=True))
     assert codex_model.workflow_packet["workflows"][0]["revision"] == 2
-    assert len(codex_model.commands) == 7 and "tests/test_validation.py" in codex_model.commands[1]["cmd"]
+    assert len(codex_model.commands) == 6 and "tests/test_validation.py" in codex_model.commands[1]["cmd"]
     source = (work / "validation.py").read_text()
     assert all(expression in source for expression in ("value.strip()", "value.lower()", "value.upper()"))
     assert len(service.list(workspace=work)["workflows"]) == 1
@@ -241,6 +240,7 @@ def run(root, codex_model, claude_model):
             "claude_to_codex": True, "corrected_inspection_reused": True, "distinct_tasks_completed": 4, "unrelated_prompt_silent": True,
             "actual_project_test_runs": 4, "source_provenance_distinguished": True, "guarded_reuse_in_both_hosts": True,
             "local_feedback_from_both_hosts": True,
+            "stop_automatically_verified_reuse": True,
             "chinese_and_english_aliases_recalled_in_native_hooks": True, "informational_prompt_silent": True}
 
 

@@ -154,6 +154,51 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.service.reuse(**call, action="cancel", body=body)["state"], "cancelled")
         self.assertEqual(self.service.reuse(**call, action="plan")["error"], "reuse_closed")
 
+    def test_stop_verifies_reuse_without_a_separate_tool_call(self):
+        self.learn_topics("training", ["validation"])
+        request = self.hook("UserPromptSubmit", session="automatic", prompt="Fix validation")["event_id"]
+        call = {"workspace": self.work, "request_id": request}
+        plan = self.service.reuse(**call, action="plan")
+        self.service.reuse(**call, action="confirm", body={"ticket": plan["ticket"], "approved": True,
+                                                         "preconditions": plan["workflow"]["preconditions"]})
+        self.hook("PostToolUse", session="automatic", command="python3 -m unittest discover -s tests -q",
+                  response="Ran 2 tests in 0.001s\nOK")
+        self.assertEqual(self.service.feedback(workspace=self.work)["feedback"], [])
+        self.hook("Stop", session="automatic")
+        self.assertEqual(self.service.feedback(workspace=self.work)["feedback"][0]["outcome"], "passed")
+
+    def test_stop_discards_early_verification_when_workspace_changes(self):
+        self.learn_topics("training", ["validation"])
+        request = self.hook("UserPromptSubmit", session="drift", prompt="Fix validation")["event_id"]
+        call = {"workspace": self.work, "request_id": request}
+        plan = self.service.reuse(**call, action="plan")
+        self.service.reuse(**call, action="confirm", body={"ticket": plan["ticket"], "approved": True,
+                                                         "preconditions": plan["workflow"]["preconditions"]})
+        self.hook("PostToolUse", session="drift", command="python3 -m unittest discover -s tests -q",
+                  response="Ran 2 tests in 0.001s\nOK")
+        self.assertEqual(self.service.reuse(**call, action="verify", body={"ticket": plan["ticket"]})["state"],
+                         "checks_verified")
+        (self.work / "source.py").write_text("changed after verification\n")
+        self.hook("Stop", session="drift")
+        self.assertEqual(self.service.feedback(workspace=self.work)["feedback"], [])
+
+    def test_stop_uses_last_check_after_manual_verification(self):
+        self.learn_topics("training", ["validation"])
+        opts = {"session": "last-check", "host": "claude-code"}
+        request = self.hook("UserPromptSubmit", prompt="Fix validation", **opts)["event_id"]
+        call = {"workspace": self.work, "request_id": request}
+        plan = self.service.reuse(**call, action="plan")
+        self.service.reuse(**call, action="confirm", body={"ticket": plan["ticket"], "approved": True,
+                                                         "preconditions": plan["workflow"]["preconditions"]})
+        self.hook("PostToolUse", command="python3 -m unittest discover -s tests -q",
+                  response={"exit_code": 0}, **opts)
+        self.assertEqual(self.service.reuse(**call, action="verify", body={"ticket": plan["ticket"]})["state"],
+                         "checks_verified")
+        failed = self.hook("PostToolUseFailure", command="python3 -m unittest discover -s tests -q", **opts)
+        self.hook("Stop", **opts)
+        item, = self.service.feedback(workspace=self.work)["feedback"]
+        self.assertEqual((item["outcome"], item["check_event_id"]), ("failed", failed["event_id"]))
+
     def test_guarded_reuse_rejects_paused_revision_and_unmatched_turn(self):
         self.learn_topics("training", ["validation"])
         unmatched = self.hook("UserPromptSubmit", session="other", prompt="Fix pagination")["event_id"]

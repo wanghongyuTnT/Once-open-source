@@ -305,7 +305,7 @@ class WorkflowService:
                         connection, policy, workflow, _fingerprint(policy, key), current)):
                     return {"error": "stale_workflow"}
                 item = _view(workflow) if workflow is not None else None
-                return reuse.act(connection, policy, key, selected, item, action, body, _event_rows(connection, watch), current)
+                return reuse.act(connection, policy, key, selected, item, action, body, _event_rows(connection, watch))
         except (StoreUnavailable, OSError, ValueError):
             return {"error": "unavailable"}
 
@@ -424,7 +424,8 @@ class WorkflowService:
                 return
             if not self._complete_source(connection, policy, watch, checkpoint=event["sequence"]):
                 return
-            reuse.finish_feedback(connection, watch, _event_rows(connection, watch), now)
+            reuse.finish_feedback(connection, policy, key, watch, _event_rows(connection, watch), now, _view,
+                                  lambda row: _available(connection, policy, row, _fingerprint(policy, key), now))
             if watch["proposal_json"] is None:
                 return
             stored = json.loads(watch["proposal_json"])

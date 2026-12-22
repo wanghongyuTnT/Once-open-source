@@ -74,7 +74,7 @@ def _save(connection, selected, plan):
                        (json.dumps(plan), selected["project_id"], selected["request_id"]))
 
 
-def act(connection, policy, key, selected, item, action, body, observations, now):
+def act(connection, policy, key, selected, item, action, body, observations):
     plan = json.loads(selected["plan_json"]) if selected["plan_json"] is not None else None
     if action == "plan" and plan is not None and plan["state"] != "planned":
         return {"error": "reuse_closed"}
@@ -132,7 +132,6 @@ def act(connection, policy, key, selected, item, action, body, observations, now
         return {"error": "checks_unverified"}
     plan["state"] = "checks_verified"
     _save(connection, selected, plan)
-    record_feedback(connection, selected, "passed", checks[-1]["event_id"], now)
     return {"state": "checks_verified", "checks": [{"event_id": check["event_id"], "result": check["result"]}
                                                    for check in checks]}
 
@@ -146,12 +145,17 @@ def record_feedback(connection, selected, outcome, event_id, now):
                         outcome, event_id, timestamp(now), project, request))
 
 
-def finish_feedback(connection, watch, observations, now):
+def finish_feedback(connection, policy, key, watch, observations, now, item_loader, available):
     selected, workflow = selected_reuse(connection, watch)
-    if workflow is None or selected["plan_json"] is None:
+    if workflow is None or selected["plan_json"] is None or not available(workflow):
         return
     plan = json.loads(selected["plan_json"])
-    if plan["state"] != "confirmed":
+    if plan["state"] not in ("confirmed", "checks_verified"):
+        return
+    result = act(connection, policy, key, selected, item_loader(workflow), "verify",
+                 {"ticket": plan["ticket"]}, observations)
+    if result.get("state") == "checks_verified":
+        record_feedback(connection, selected, "passed", result["checks"][-1]["event_id"], now)
         return
     document = json.loads(workflow["proposal_json"])
     remaining = {tuple(step["argv"]) for step in document["steps"] if step["action"] == "verify"}
@@ -169,13 +173,14 @@ def observe_check(connection, policy, key, watch, event_id, item_loader):
     if workflow is None:
         return
     plan = json.loads(selected["plan_json"]) if selected["plan_json"] is not None else None
-    if plan is None or plan["state"] != "confirmed":
+    if plan is None or plan["state"] not in ("confirmed", "checks_verified"):
         return
     row = connection.execute("""SELECT * FROM procedure_observations WHERE project_id = ? AND event_id = ?""",
                              (policy.project_id, event_id)).fetchone()
     if row is None or row["step_id"] not in BY_CODE:
         return
     item = item_loader(workflow)
+    plan["state"] = "confirmed"
     expected = [step["argv"] for step in item["steps"] if step["action"] == "verify"]
     argv = list(BY_CODE[row["step_id"]][0])
     try:

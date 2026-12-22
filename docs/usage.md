@@ -125,14 +125,14 @@ When the current development request matches a saved workflow, `once-workflows` 
 
 1. `plan` binds the top match, workflow revision, project root and recorded file anchors to a ticket. Every remembered edit needs a file anchor.
 2. `confirm` receives JSON on stdin with the `ticket`, `approved: true` and the complete `preconditions` list. The host verifies the conditions and confirms that the current request authorizes the work. It asks the user when the scope needs clarification. Changed anchors require a new plan.
-3. The host makes the authorized edits to the planned files and runs the remembered checks in order. `verify` takes JSON with `ticket` and returns `checks_verified` only when fresh check observations agree with the current anchored file state. The receipt covers the recorded anchors and observed checks.
+3. The host makes the authorized edits to the planned files and runs the remembered checks in order. At the normal end of the turn, Once automatically rechecks the recorded anchors and fresh checks before writing feedback. Optional `verify` takes JSON with `ticket` and returns `checks_verified` for the current state.
 4. `cancel` takes JSON with `ticket` and closes the plan. Existing edits stay in the workspace for host and user review. Ending or disabling the turn invalidates its plan.
 
 After upgrading from 0.8.0, run `python3 -m once --data-dir <directory> migrate` before updating the host plugin. `doctor` reports whether the local schema requires migration.
 
 ## Workflow feedback and portable drafts
 
-Use `workflow-feedback --workspace <root>` to view up to 100 recent check receipts. A successful `workflow-reuse verify` records a passed check receipt. A complete turn with a confirmed plan can record a failed receipt for an expected check whose last observed attempt failed. Receipts identify the original workflow revision and observed check. Use an explicit correction and a new successful run to revise a workflow.
+Use `workflow-feedback --workspace <root>` to view up to 100 recent check receipts. A complete confirmed reuse turn records a passed check receipt when the final anchors and checks agree. Optional `workflow-reuse verify` previews that result; feedback is finalized at turn end. A complete turn with a confirmed plan can record a failed receipt for an expected check whose last observed attempt failed. Receipts identify the original workflow revision and observed check. Use an explicit correction and a new successful run to revise a workflow.
 
 ```bash
 python3 -m once --data-dir <data> workflow-export --workspace <source> > drafts.json

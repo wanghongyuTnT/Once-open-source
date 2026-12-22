@@ -18,20 +18,19 @@ Once is a local plugin for everyday coding agents. It observes development in au
 - Host-assisted multi-step development workflow learning, recall, and explicit correction.
 - Local task scheduling, build diagnosis and bug reproduction assistance.
 
-Version 0.17.0 is a public preview. The controlled write example adds a single Boolean flag to the project-root `flags.json`. Check memories use a fixed command catalog with Chinese and English recall. Multi-step workflows cover eligible fixes, features, refactors and code changes through host summaries grounded in observed successful checks.
+Version 0.18.0 is a public preview. The controlled write example adds a single Boolean flag to the project-root `flags.json`. Check memories use a fixed command catalog with Chinese and English recall. Multi-step workflows cover eligible fixes, features, refactors and code changes through host summaries grounded in observed successful checks.
 
 ## Quick start
 
 Requires Python 3.11+ and a compatible local Codex or Claude Code CLI. The core uses the Python standard library.
 
 ```bash
-git clone --branch v0.17.0 --single-branch https://github.com/wanghongyuTnT/Once-open-source.git
-cd Once-open-source
-python3 -m once --version
-
-python3 -m once install --host codex
-# For Claude Code, use: python3 -m once install --host claude-code
+curl -fsSLo /tmp/once-install.sh https://raw.githubusercontent.com/wanghongyuTnT/Once-open-source/v0.18.0/install.sh
+sh /tmp/once-install.sh --host codex
+# For Claude Code, use: sh /tmp/once-install.sh --host claude-code
 ```
+
+The version-pinned bootstrap downloads the release source with Git and installs only the selected host. If exactly one supported host is on PATH, `--host` can be omitted. Review the script before running it.
 
 Restart the selected host and review the Codex hooks if applicable. The default shared data directory is `$HOME/.local/share/once/data`. See [installation, updates, and diagnostics](docs/installation.md).
 

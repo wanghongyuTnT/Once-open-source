@@ -4,6 +4,7 @@ import argparse
 from dataclasses import asdict
 import json
 from pathlib import Path
+import subprocess
 import sys
 import time
 
@@ -13,7 +14,7 @@ from once.adapters.claude.plugin import build_plugin as build_claude_plugin
 from once.adapters.claude.plugin import build_marketplace as build_claude_marketplace
 from once.adapters.installation import build_daily_bundle
 from once.adapters.packaging import PLUGIN_VERSION
-from once.adapters.lifecycle import NativePlugin, default_data_directory, prepared_bundle
+from once.adapters.lifecycle import NativePlugin, default_data_directory, lifecycle_guidance, prepared_bundle, select_host
 from once.adapters.runtime import data_directory
 from once.assistance.service import AssistanceService
 from once.console.server import serve_console
@@ -189,7 +190,7 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("migrate")
     for name in ("install", "update", "doctor", "uninstall"):
         lifecycle = commands.add_parser(name)
-        lifecycle.add_argument("--host", choices=HOSTS, required=True)
+        lifecycle.add_argument("--host", choices=HOSTS, help="Auto-detect when exactly one supported host is on PATH")
         lifecycle.add_argument("--name", default="once-local")
         if name == "doctor":
             lifecycle.add_argument("--workspace", default=".")
@@ -313,16 +314,23 @@ def _run(args) -> dict | list:
         return workflow_pilot_report(plan["suite"], load_json(args.receipts),
                                      plan=plan, samples=samples)
     if args.command in ("install", "update", "doctor", "uninstall"):
-        host = NativePlugin(args.host, args.name)
-        if args.command == "uninstall":
-            return host.uninstall()
-        if args.command == "doctor":
-            return host.doctor(args.data_dir, args.workspace)
-        if host.binary is None:
-            return {"error": "host_not_found"}
-        directory = args.data_dir or data_directory() or host.installed_data_directory() or default_data_directory()
-        bundle = prepared_bundle(directory, args.name)
-        return host.install(bundle, update=args.command == "update") | {"bundle": str(bundle)}
+        try:
+            host = NativePlugin(select_host(args.host), args.name)
+            if args.command == "uninstall":
+                return lifecycle_guidance(host.uninstall())
+            if args.command == "doctor":
+                return host.doctor(args.data_dir, args.workspace)
+            version = host.run("--version").strip()
+            if not version:
+                return lifecycle_guidance({"error": "invalid_host_inventory"})
+            directory = args.data_dir or data_directory() or host.installed_data_directory() or default_data_directory()
+            bundle = prepared_bundle(directory, args.name)
+            return lifecycle_guidance(host.install(bundle, update=args.command == "update") |
+                                      {"bundle": str(bundle), "host_version": version})
+        except ValueError as error:
+            return lifecycle_guidance({"error": str(error)})
+        except (OSError, subprocess.TimeoutExpired):
+            return lifecycle_guidance({"error": "lifecycle_unavailable"})
     if args.command == "build-codex-plugin":
         return {"state": "built", "path": str(build_plugin(args.output, data_directory=args.shared_data_dir))}
     if args.command == "build-claude-plugin":

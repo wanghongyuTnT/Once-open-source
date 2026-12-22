@@ -16,7 +16,9 @@ Native Linux and desktop clients are unverified. Tests of native hosts use dispo
 
 ## Install
 
-From the Once source checkout, run the command for your host:
+Download and review the version-pinned `install.sh` from the release tag. Run `sh install.sh --host codex` or `sh install.sh --host claude-code`. The script requires Git and Python 3.11+. It downloads the fixed release and builds a persistent local native bundle. To update, use `sh install.sh update --host codex` with the new release script. The installer can auto-detect a single host. When both are present it requests an explicit choice.
+
+From the Once source checkout, the equivalent commands are:
 
 ```bash
 python3 -m once install --host codex
@@ -32,7 +34,7 @@ Restart the host. In Codex, review the bundled hooks through the host’s native
 From the repository:
 
 ```bash
-python3 -m once build-daily-bundle ./dist/once-daily-0.17.0 \
+python3 -m once build-daily-bundle ./dist/once-daily-0.18.0 \
   --shared-data-dir "$HOME/.local/share/once/data"
 ```
 
@@ -47,7 +49,7 @@ mkdir -p -m 700 "$HOME/.local/share/once/data"
 ### Codex
 
 ```bash
-codex plugin marketplace add "$(pwd)/dist/once-daily-0.17.0/codex"
+codex plugin marketplace add "$(pwd)/dist/once-daily-0.18.0/codex"
 codex plugin add once@once-local
 ```
 
@@ -56,7 +58,7 @@ Review the bundled hooks through the host's hook review flow and start a new ses
 ### Claude Code
 
 ```bash
-claude plugin marketplace add "$(pwd)/dist/once-daily-0.17.0/claude"
+claude plugin marketplace add "$(pwd)/dist/once-daily-0.18.0/claude"
 claude plugin install once@once-local --scope user
 ```
 
@@ -77,7 +79,7 @@ Once can prepare and validate a capability candidate for a supported successful 
 
 ## Upgrade from 0.11.0–0.16.0
 
-Get the [v0.17.0 source](https://github.com/wanghongyuTnT/Once-open-source/releases/tag/v0.17.0) and run `python3 -m once --version` from that directory. Run `doctor` against your workspace, then update each installed host. Versions 0.11.0 through 0.17.0 use schema 14. For earlier versions, follow the migration status reported by `doctor`. Restart both hosts after updating. Keep the previous source directory available until both upgrades succeed.
+Get the [v0.18.0 source](https://github.com/wanghongyuTnT/Once-open-source/releases/tag/v0.18.0) and run `python3 -m once --version` from that directory. Run `doctor` against your workspace, then update each installed host. Versions 0.11.0 through 0.18.0 use schema 14. For earlier versions, follow the migration status reported by `doctor`. Restart both hosts after updating. Keep the previous source bundle available until both upgrades succeed. If registration or installation of a new version fails, Once attempts to restore the previous registration and reports the rollback status. Run doctor if manual recovery is needed.
 
 ## Diagnose, update, or uninstall
 

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from once.adapters.installation import build_daily_bundle
-from once.adapters.lifecycle import NativePlugin, data_status, prepared_bundle
+from once.adapters.lifecycle import NativePlugin, data_status, prepared_bundle, select_host
 from once.store import EventStore
 
 
@@ -78,3 +78,45 @@ class PluginLifecycleTest(unittest.TestCase):
         self.assertEqual(host.installed_data_directory(), self.data)
         self.assertEqual(host.install(replacement, update=True)["error"], "data_directory_conflict")
         self.assertFalse(other.exists())
+
+    def test_host_detection_never_installs_into_an_unselected_host(self):
+        self.assertEqual(select_host(None, which=lambda name: "/bin/codex" if name == "codex" else None), "codex")
+        self.assertEqual(select_host("claude-code", which=lambda name: "/bin/claude"), "claude-code")
+        with self.assertRaisesRegex(ValueError, "select_host"):
+            select_host(None, which=lambda name: "/bin/" + name)
+        with self.assertRaisesRegex(ValueError, "host_not_found"):
+            select_host(None, which=lambda name: None)
+
+    def test_install_failure_restores_previous_registration_and_plugin(self):
+        old = self.bundle / "codex"
+        new = prepared_bundle(self.data, "once-local") / "codex"
+        version = json.loads((self.bundle / "install.json").read_text())["version"]
+        state = {"source": old, "installed": True}
+
+        def run(*args):
+            if args[:3] == ("plugin", "marketplace", "list"):
+                markets = [] if state["source"] is None else [{"name": "once-local", "marketplaceSource":
+                    {"sourceType": "local", "source": str(state["source"])}}]
+                return json.dumps({"marketplaces": markets})
+            if args[:2] == ("plugin", "list"):
+                return json.dumps({"installed": [{"pluginId": "once@once-local", "enabled": True,
+                    "version": version}] if state["installed"] else []})
+            if args[:2] == ("plugin", "remove"):
+                state["installed"] = False
+            elif args[:3] == ("plugin", "marketplace", "remove"):
+                state["source"] = None
+            elif args[:3] == ("plugin", "marketplace", "add"):
+                state["source"] = Path(args[3])
+            elif args[:2] == ("plugin", "add"):
+                if state["source"] == new:
+                    raise ValueError("native_command_failed")
+                state["installed"] = True
+            else:
+                self.fail(str(args))
+            return ""
+
+        host = NativePlugin("codex", "once-local", run)
+        result = host.install(new.parent, update=True)
+        self.assertEqual(result["error"], "native_command_failed")
+        self.assertEqual(result["rollback"], "restored")
+        self.assertEqual(state, {"source": old, "installed": True})

@@ -16,6 +16,39 @@ from once.store.events import workspace_policy
 from once.store.keys import ProjectKeys
 
 
+def select_host(host, *, which=shutil.which):
+    available = [name for name, binary in (("codex", "codex"), ("claude-code", "claude")) if which(binary)]
+    if host is not None:
+        if host not in available:
+            raise ValueError("host_not_found")
+        return host
+    if len(available) == 1:
+        return available[0]
+    raise ValueError("select_host" if available else "host_not_found")
+
+
+def lifecycle_guidance(result):
+    suggestions = {
+        "host_not_found": "Install Codex CLI or Claude Code CLI and ensure its command is on PATH.",
+        "select_host": "Both hosts are available. Select --host codex or --host claude-code.",
+        "update_required": "Run update for the same host to replace the existing Once version.",
+        "marketplace_conflict": "Inspect the existing marketplace with doctor; choose another --name if needed.",
+        "data_directory_conflict": "Keep the data directory reported by doctor or explicitly resolve the existing installation.",
+        "data_directory_override": "Use the bound data directory or unset ONCE_DATA_DIR before retrying.",
+        "migration_required": "Back up the Once data directory and run migrate with its --data-dir before updating.",
+        "newer_schema": "Use a Once version that supports the existing data schema.",
+        "unavailable": "Check access to the Once data directory and run doctor.",
+        "native_command_failed": "Run doctor, resolve the host plugin-manager error and retry.",
+        "lifecycle_unavailable": "Check host availability and access to the Once data directory, then retry.",
+    }
+    if result.get("error"):
+        result["next_step"] = suggestions.get(result["error"], "Run doctor for this host before retrying.")
+    elif result.get("state") in ("installed", "updated", "already_installed"):
+        result["next_step"] = ("Open or restart the selected host, review its plugin permissions, then ask: "
+                               "Enable Once for this project with local structured evidence learning.")
+    return result
+
+
 def data_status(directory, workspace=None):
     root = Path(directory).expanduser().resolve()
     database = root / "once.sqlite3"
@@ -194,11 +227,41 @@ class NativePlugin:
         _, directory = self._owned_source(market)
         return directory
 
+    def _restore_installation(self, source, old_source, old_plugin):
+        """Repair only registrations belonging to this installation attempt."""
+        try:
+            market, plugin = self._inventory()
+            current = self._market_source(market)
+            if current not in (None, source, old_source):
+                return "manual_recovery_required"
+            if current == source and source != old_source:
+                if plugin:
+                    self._scope(plugin)
+                    self._plugin_remove()
+                self._market_remove()
+                current, plugin = None, None
+            if current is None and old_source is not None:
+                self._market_add(old_source)
+            if old_plugin and not plugin:
+                if old_plugin.get("enabled") is False:
+                    # Reconstructing a disabled registration is host-version dependent.
+                    return "manual_recovery_required"
+                self._plugin_add()
+            market, plugin = self._inventory()
+            if self._market_source(market) != old_source or bool(plugin) != bool(old_plugin):
+                return "manual_recovery_required"
+            if old_plugin and (plugin.get("version"), plugin.get("enabled")) != (old_plugin.get("version"), old_plugin.get("enabled")):
+                return "manual_recovery_required"
+            return "restored"
+        except (ValueError, OSError, subprocess.TimeoutExpired):
+            return "manual_recovery_required"
+
     def install(self, root, *, update=False):
         phase = "preflight"
         try:
             source, data, version = self._bundle(Path(root).resolve(), current=True)
             market, plugin = self._inventory()
+            plugin_before = plugin
             old_source, old_data = self._owned_source(market)
             self._scope(plugin)
             if plugin and old_source is None:
@@ -223,19 +286,7 @@ class NativePlugin:
                 self._market_remove()
             if old_source != source:
                 phase = "register_marketplace"
-                try:
-                    self._market_add(source)
-                except (ValueError, OSError, subprocess.TimeoutExpired):
-                    # Restore the previous registration when the new source was not added.
-                    if old_source is not None:
-                        try:
-                            if self._inventory()[0] is None:
-                                self._market_add(old_source)
-                                if plugin:
-                                    self._plugin_add()
-                        except (ValueError, OSError, subprocess.TimeoutExpired):
-                            pass
-                    raise
+                self._market_add(source)
             phase = "install_plugin"
             if not self.codex and old_source == source and plugin and plugin.get("enabled") is False:
                 self.run("plugin", "enable", self.plugin, "--scope", "user")
@@ -246,9 +297,12 @@ class NativePlugin:
                 raise ValueError("installation_unverified")
             return {"state": "updated" if update else "installed", "version": version, "restart_required": True}
         except ValueError as error:
-            return {"error": str(error), "phase": phase}
+            result = {"error": str(error), "phase": phase}
         except (OSError, subprocess.TimeoutExpired):
-            return {"error": "lifecycle_unavailable", "phase": phase}
+            result = {"error": "lifecycle_unavailable", "phase": phase}
+        if phase != "preflight" and source != old_source:
+            result["rollback"] = self._restore_installation(source, old_source, plugin_before)
+        return result
 
     def uninstall(self):
         phase = "preflight"

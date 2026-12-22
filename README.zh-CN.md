@@ -18,19 +18,19 @@ Once 是面向日常编码 Agent 的本地插件。它观察已授权项目中�
 - 宿主辅助归纳多步骤流程、项目内召回和明确纠正。
 - 本地任务调度、构建诊断和 Bug 复现辅助。
 
-当前 0.17.0 是公开预览版。受控写入示例覆盖项目根目录 `flags.json` 中的单键布尔开关新增。检查经验通过固定命令目录支持中英文召回。修复、实现、重构及代码变更类任务可以由宿主结合本轮成功检查归纳为多步骤建议。
+当前 0.18.0 是公开预览版。受控写入示例覆盖项目根目录 `flags.json` 中的单键布尔开关新增。检查经验通过固定命令目录支持中英文召回。修复、实现、重构及代码变更类任务可以由宿主结合本轮成功检查归纳为多步骤建议。
 
 ## 快速开始
 
 需要 Python 3.11+ 及兼容的本地 Codex 或 Claude Code CLI。核心使用 Python 标准库。
 
 ```bash
-git clone --branch v0.17.0 --single-branch https://github.com/wanghongyuTnT/Once-open-source.git
-cd Once-open-source
-python3 -m once --version
-python3 -m once install --host codex
-# 使用 Claude Code 时运行 python3 -m once install --host claude-code
+curl -fsSLo /tmp/once-install.sh https://raw.githubusercontent.com/wanghongyuTnT/Once-open-source/v0.18.0/install.sh
+sh /tmp/once-install.sh --host codex
+# Claude Code 用户使用 sh /tmp/once-install.sh --host claude-code
 ```
+
+固定版本安装脚本通过 Git 获取发行源码，仅安装选择的宿主。PATH 中只有一个受支持的宿主时可以省略 `--host`。运行前可查看脚本。
 
 重启选定的宿主，并按 Codex 的流程审查 Hook。默认共享数据目录为 `$HOME/.local/share/once/data`。详见 [安装、升级和诊断](docs/installation.md)。
 

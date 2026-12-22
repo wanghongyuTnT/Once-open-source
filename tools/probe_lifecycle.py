@@ -65,7 +65,9 @@ def run(root, model, previous_source=None):
         assert fresh["state"] == "installed", fresh
         assert probe.install(bundle)["state"] == "already_installed"
         if probe.codex:
-            assert all(hook["trustStatus"] == "untrusted" for hook in codex.hooks()) and len(codex.hooks()) == 3
+            discovered = codex.hooks()
+            own = [hook for hook in discovered if Path(hook["sourcePath"]).is_relative_to(codex.codex_home / "plugins" / "cache" / probe.name / "once")]
+            assert len(own) == 3 and all(hook["trustStatus"] == "untrusted" for hook in own), own
         initial = probe.doctor(workspace=workspace)
         assert initial["installation"] == "enabled" and initial["version_matches"], initial
         assert initial["data"]["project"]["daily"], initial
@@ -87,17 +89,19 @@ def run(root, model, previous_source=None):
 
         with patch.object(probe, "run", registration_failed):
             failure = probe.install(bundle, update=True)
-        assert failure == {"error": "native_command_failed", "phase": "register_marketplace"}, failure
+        assert failure == {"error": "native_command_failed", "phase": "register_marketplace", "rollback": "restored"}, failure
         assert probe.doctor()["installed_version"] == historical
 
         def interrupted(*args):
-            if args[:2] in (("plugin", "add"), ("plugin", "install")):
+            if (args[:2] in (("plugin", "add"), ("plugin", "install"))
+                    and probe._market_source(probe._inventory()[0]) == bundle / probe.folder):
                 raise ValueError("native_command_failed")
             return native_run(*args)
 
         with patch.object(probe, "run", interrupted):
             failure = probe.install(bundle, update=True)
-        assert failure == {"error": "native_command_failed", "phase": "install_plugin"}, failure
+        assert failure == {"error": "native_command_failed", "phase": "install_plugin", "rollback": "restored"}, failure
+        assert probe.doctor()["installed_version"] == historical
         assert probe.installed_data_directory() == data
         updated = probe.install(bundle, update=True)
         assert updated["state"] == "updated", updated

@@ -367,11 +367,11 @@ class Database:
                 connection.execute(f"PRAGMA user_version = {index + 1}")
 
     @contextmanager
-    def transaction(self, *, write: bool = False):
+    def transaction(self, *, write: bool = False, timeout=None):
         connection = None
         try:
             connection = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True,
-                                         timeout=self.timeout, isolation_level=None)
+                                         timeout=self.timeout if timeout is None else timeout, isolation_level=None)
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA foreign_keys = ON")
             connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")

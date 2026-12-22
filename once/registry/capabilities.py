@@ -78,7 +78,9 @@ class CapabilityRegistry:
 
     def submit(self, *, project_id: str, task_id: str, workspace, response: object, now=None) -> dict:
         try:
-            with self.store.database.transaction(write=True) as connection:
+            # Interactive candidate publication may contend with another host's
+            # submission. Wait longer here without extending the Hook budget.
+            with self.store.database.transaction(write=True, timeout=max(2.0, self.store.database.timeout)) as connection:
                 created = utc_time(now)
                 result = LearningService(self.store).compile_in_transaction(connection, project_id=project_id,
                            task_id=task_id, workspace=workspace, response=response, now=created)

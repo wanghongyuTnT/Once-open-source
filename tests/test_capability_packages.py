@@ -3,6 +3,8 @@ from contextlib import closing
 import json
 import shutil
 import sqlite3
+import threading
+import time
 from unittest.mock import patch
 
 from m2_support import M2Fixture, NOW
@@ -140,7 +142,8 @@ class CapabilityPackageTest(M2Fixture):
         response = self.proposal(self.packet(task), task)
         with ThreadPoolExecutor(max_workers=3) as executor:
             results = list(executor.map(lambda _: self.freeze(task, response=response), range(6)))
-        self.assertEqual([result["state"] for result in results].count("draft"), 1)
+        self.assertEqual([result.get("state") for result in results].count("draft"), 1, results)
+        self.assertTrue(all(result.get("state") in ("draft", "duplicate") for result in results), results)
         self.assertEqual({result["version"] for result in results}, {1})
         other = self.root / "outside"
         other.mkdir()
@@ -148,6 +151,22 @@ class CapabilityPackageTest(M2Fixture):
                                                   workspace=other), {"error": "not_authorized"})
         self.store.revoke_project("demo")
         self.assertEqual(self.freeze(task, response=response), {"error": "not_authorized"})
+
+    def test_explicit_submission_waits_for_short_competing_writer(self):
+        task = self.successful_task()
+        response = self.proposal(self.packet(task), task)
+        started = threading.Event()
+
+        def submit():
+            started.set()
+            return self.freeze(task, response=response)
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with self.store.database.transaction(write=True):
+                future = executor.submit(submit)
+                self.assertTrue(started.wait(1))
+                time.sleep(0.4)
+            self.assertEqual(future.result(timeout=3)["state"], "draft")
 
     def test_plugin_contains_host_learning_skill_and_fixed_cli(self):
         root = build_plugin(self.root / "plugin")

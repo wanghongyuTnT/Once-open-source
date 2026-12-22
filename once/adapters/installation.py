@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import shlex
 import shutil
+import sys
 
 from once.adapters.claude.plugin import build_marketplace as build_claude_marketplace
 from once.adapters.codex.plugin import build_marketplace as build_codex_marketplace
@@ -30,6 +31,7 @@ def build_daily_bundle(destination, data_directory, *, name="once-local"):
         }
         prepare = ["mkdir", "-p", "-m", "700", str(data)]
         information = {"version": PLUGIN_VERSION, "data_directory": str(data), "marketplace": name,
+                       "python": str(Path(sys.executable).resolve()),
                        "prepare": prepare, "commands": commands}
         (root / "install.json").write_text(json.dumps(information, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         instructions = ["# Once 原生插件", "", "选择日常使用的宿主完成一次本地安装。两个宿主可共享已指定的数据目录。",
@@ -45,8 +47,11 @@ def build_daily_bundle(destination, data_directory, *, name="once-local"):
                         "```", "", "按 Claude Code 的插件与权限提示完成审查，重新打开会话。", "",
                         "## 日常工作", "", "首次在已确认的项目内告诉 Agent“为这个项目启用 Once，允许结构化证据学习”。",
                         "确认项目范围和授权后，由 once-project Skill 完成登记。此后照常提出任务。需要启用新候选或确认文件写入时，原宿主按现有权限与 Once 的关卡处理。",
-                        "", "数据目录 " + str(data), "", "可选卸载命令：", "", "```bash",
-                        shlex.join(["codex", "plugin", "remove", plugin]), shlex.join(["claude", "plugin", "uninstall", plugin]), "```", ""]
+                        "", "数据目录 " + str(data), "", "从 Once 源码目录运行以下命令可诊断、更新或卸载。",
+                        "按需选择宿主。卸载保留独立数据目录。", "", "```bash",
+                        *[shlex.join(["python3", "-m", "once", "--data-dir", str(data), action, "--host", host,
+                                     "--name", name])
+                          for action in ("doctor", "update", "uninstall") for host in commands], "```", ""]
         (root / "INSTALL.md").write_text("\n".join(instructions), encoding="utf-8")
     except Exception:
         shutil.rmtree(root)

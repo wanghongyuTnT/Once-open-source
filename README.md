@@ -14,7 +14,7 @@ Once 是一款面向日常编码 Agent 的本地插件。它在已授权的项�
 - Host-assisted multi-step development workflow learning, recall, and explicit correction.
 - Local task scheduling, build diagnosis and bug reproduction assistance.
 
-当前 0.7.0 是实验性版本，自动学习及受控写入的端到端示例覆盖项目根目录 `flags.json` 中单键布尔实验新增。日常工程检查经验支持固定命令目录及相关中英文请求的自动召回。通用多步经验支持修复、实现、重构及代码变更等开发意图，使用宿主归纳与实际成功检查形成项目内建议。
+当前 0.8.0 是实验性版本，自动学习及受控写入的端到端示例覆盖项目根目录 `flags.json` 中单键布尔实验新增。日常工程检查经验支持固定命令目录及相关中英文请求的自动召回。通用多步经验支持修复、实现、重构及代码变更等开发意图，使用宿主归纳与实际成功检查形成项目内建议。
 
 ## Quick start
 
@@ -24,11 +24,11 @@ Requires Python 3.11+ and a compatible local Codex or Claude Code CLI. The core 
 git clone https://github.com/wanghongyuTnT/Once-open-source.git
 cd Once-open-source
 
-python3 -m once build-daily-bundle ./dist/once-daily-0.7.0 \
-  --shared-data-dir "$HOME/.local/share/once/data"
+python3 -m once install --host codex
+# For Claude Code, use: python3 -m once install --host claude-code
 ```
 
-Follow [the installation guide](docs/installation.md) and the generated `dist/once-daily-0.7.0/INSTALL.md` to install the native plugin for your host.
+Restart the selected host and review the Codex hooks if applicable. The default shared data directory is `$HOME/.local/share/once/data`. See [installation, updates, and diagnostics](docs/installation.md).
 
 在项目中通过普通对话明确启用 Once，例如：
 

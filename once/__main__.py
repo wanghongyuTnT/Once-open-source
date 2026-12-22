@@ -12,6 +12,7 @@ from once.adapters.codex.plugin import build_marketplace, build_plugin
 from once.adapters.claude.plugin import build_plugin as build_claude_plugin
 from once.adapters.claude.plugin import build_marketplace as build_claude_marketplace
 from once.adapters.installation import build_daily_bundle
+from once.adapters.lifecycle import NativePlugin, default_data_directory, prepared_bundle
 from once.adapters.runtime import data_directory
 from once.assistance.service import AssistanceService
 from once.console.server import serve_console
@@ -175,6 +176,12 @@ def _parser() -> argparse.ArgumentParser:
         if name == "confirm-run":
             run.add_argument("--digest", required=True)
     commands.add_parser("migrate")
+    for name in ("install", "update", "doctor", "uninstall"):
+        lifecycle = commands.add_parser(name)
+        lifecycle.add_argument("--host", choices=HOSTS, required=True)
+        lifecycle.add_argument("--name", default="once-local")
+        if name == "doctor":
+            lifecycle.add_argument("--workspace", default=".")
     for name in ("build-codex-plugin", "build-claude-plugin", "build-codex-marketplace",
                  "build-claude-marketplace", "build-daily-bundle"):
         package = commands.add_parser(name)
@@ -259,6 +266,17 @@ def _run_schedule(store, args):
 
 
 def _run(args) -> dict | list:
+    if args.command in ("install", "update", "doctor", "uninstall"):
+        host = NativePlugin(args.host, args.name)
+        if args.command == "uninstall":
+            return host.uninstall()
+        if args.command == "doctor":
+            return host.doctor(args.data_dir, args.workspace)
+        if host.binary is None:
+            return {"error": "host_not_found"}
+        directory = args.data_dir or data_directory() or host.installed_data_directory() or default_data_directory()
+        bundle = prepared_bundle(directory, args.name)
+        return host.install(bundle, update=args.command == "update") | {"bundle": str(bundle)}
     if args.command == "build-codex-plugin":
         return {"state": "built", "path": str(build_plugin(args.output, data_directory=args.shared_data_dir))}
     if args.command == "build-claude-plugin":

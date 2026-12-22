@@ -1,0 +1,105 @@
+"""Exercise lifecycle commands with real plugin managers in disposable profiles."""
+
+import json
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from once.adapters.installation import build_daily_bundle
+from once.adapters.lifecycle import NativePlugin, prepared_bundle
+from once.adapters.packaging import PLUGIN_VERSION
+from once.store import EventStore
+from tools.probe_claude import ClaudeProbe
+from tools.probe_codex import IsolatedProbe
+from tools.probe_daily import DailyClaudeFixture, server
+
+
+def run(root, model):
+    workspace = root / "work"
+    workspace.mkdir()
+    data = root / "data"
+    historical = "0.7.0"
+    with patch("once.adapters.installation.PLUGIN_VERSION", historical), patch(
+            "once.adapters.codex.plugin.PLUGIN_VERSION", historical), patch(
+            "once.adapters.claude.plugin.PLUGIN_VERSION", historical):
+        previous = build_daily_bundle(root / "previous", data)
+    bundle = prepared_bundle(data, "once-local")
+    store = EventStore(data)
+    store.authorize_project("demo", workspace, mode="evidence", daily=True)
+    db = data / "once.sqlite3"
+    baseline = db.read_bytes()
+
+    codex_root, claude_root = root / "codex-host", root / "claude-host"
+    codex_root.mkdir()
+    claude_root.mkdir()
+    codex = IsolatedProbe(codex_root, shutil.which("codex"), model.server_port)
+    codex.workspace = workspace
+    claude = ClaudeProbe(claude_root, model)
+    claude.env.pop("ONCE_DATA_DIR", None)
+    codex_probe = NativePlugin("codex", "once-local", codex.run)
+    claude_probe = NativePlugin("claude-code", "once-local", lambda *args: claude.run(list(args), workspace))
+    results = {}
+    for probe in (codex_probe, claude_probe):
+        fresh = probe.install(bundle)
+        assert fresh["state"] == "installed", fresh
+        assert probe.install(bundle)["state"] == "already_installed"
+        if probe.codex:
+            assert all(hook["trustStatus"] == "untrusted" for hook in codex.hooks()) and len(codex.hooks()) == 3
+        initial = probe.doctor(workspace=workspace)
+        assert initial["installation"] == "enabled" and initial["version_matches"], initial
+        assert initial["data"]["project"]["daily"], initial
+        assert probe.uninstall()["state"] == "uninstalled"
+        assert probe.uninstall()["state"] == "already_uninstalled"
+
+        # Pre-existing native install created by the v0.7 manual instructions.
+        probe._market_add(previous / probe.folder)
+        probe._plugin_add()
+        old = probe.doctor(workspace=workspace)
+        assert old["installed_version"] == historical and not old["version_matches"], old
+        assert probe.install(bundle)["error"] == "update_required"
+        native_run = probe.run
+
+        def registration_failed(*args):
+            if args[:4] == ("plugin", "marketplace", "add", str(bundle / probe.folder)):
+                raise ValueError("native_command_failed")
+            return native_run(*args)
+
+        with patch.object(probe, "run", registration_failed):
+            failure = probe.install(bundle, update=True)
+        assert failure == {"error": "native_command_failed", "phase": "register_marketplace"}, failure
+        assert probe.doctor()["installed_version"] == historical
+
+        def interrupted(*args):
+            if args[:2] in (("plugin", "add"), ("plugin", "install")):
+                raise ValueError("native_command_failed")
+            return native_run(*args)
+
+        with patch.object(probe, "run", interrupted):
+            failure = probe.install(bundle, update=True)
+        assert failure == {"error": "native_command_failed", "phase": "install_plugin"}, failure
+        assert probe.installed_data_directory() == data
+        updated = probe.install(bundle, update=True)
+        assert updated["state"] == "updated", updated
+        current = probe.doctor(workspace=workspace)
+        assert current["installed_version"] == PLUGIN_VERSION and current["data"]["project"]["daily"], current
+        assert probe.install(bundle, update=True)["state"] == "already_installed"
+        assert probe.uninstall()["state"] == "uninstalled"
+        assert probe.doctor(data, workspace)["installation"] == "not_installed"
+        results[probe.host] = {"version": current["host_version"], "installed": True, "retry_idempotent": True,
+                               "updated_from": historical, "updated_to": PLUGIN_VERSION, "uninstalled": True,
+                               "interrupted_install_retried": True}
+    assert db.read_bytes() == baseline and store.project_status(workspace)["daily"]
+    store.disable_daily("demo", workspace)
+    assert all(not probe.doctor(data, workspace)["data"]["project"]["daily"] for probe in (codex_probe, claude_probe))
+    return {"hosts": results, "shared_database_preserved": True, "codex_hook_review_required": True,
+            "project_daily_disable_visible": True}
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="once-lifecycle-") as directory, server(DailyClaudeFixture) as model:
+        print(json.dumps(run(Path(directory).resolve(), model), indent=2))

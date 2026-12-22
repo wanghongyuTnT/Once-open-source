@@ -4,12 +4,25 @@
 
 Python 3.11 or newer, a supported local Codex or Claude Code CLI, and an actual project directory. The bundled runtime currently targets local environments with the filesystem primitives available on macOS and Linux. The optional Claude Code integration probe requires macOS.
 
-## Build native plugins
+## Install
+
+From the Once source checkout, run the command for your host:
+
+```bash
+python3 -m once install --host codex
+python3 -m once install --host claude-code
+```
+
+The installer registers a local marketplace and installs `once@once-local` through the native plugin manager. It uses the configured shared data directory or defaults to `$HOME/.local/share/once/data`. Use the global `--data-dir` option before `install` to select a different directory on first install. Versioned source bundles live in `once-bundles` beside the shared data directory. Keep their paths available to the host. Use `--name` for a different local marketplace and repeat it on subsequent commands.
+
+Restart the host. In Codex, review the bundled hooks through the host’s native review flow. If workspace-write mode requires access to Once data, add the exact data directory to the existing writable roots. Claude Code uses its usual plugin and tool permission prompts.
+
+## Build a manual installation bundle
 
 From the repository:
 
 ```bash
-python3 -m once build-daily-bundle ./dist/once-daily-0.7.0 \
+python3 -m once build-daily-bundle ./dist/once-daily-0.8.0 \
   --shared-data-dir "$HOME/.local/share/once/data"
 ```
 
@@ -24,7 +37,7 @@ mkdir -p -m 700 "$HOME/.local/share/once/data"
 ### Codex
 
 ```bash
-codex plugin marketplace add "$(pwd)/dist/once-daily-0.7.0/codex"
+codex plugin marketplace add "$(pwd)/dist/once-daily-0.8.0/codex"
 codex plugin add once@once-local
 ```
 
@@ -33,7 +46,7 @@ Review the bundled hooks through the host's hook review flow and start a new ses
 ### Claude Code
 
 ```bash
-claude plugin marketplace add "$(pwd)/dist/once-daily-0.7.0/claude"
+claude plugin marketplace add "$(pwd)/dist/once-daily-0.8.0/claude"
 claude plugin install once@once-local --scope user
 ```
 
@@ -52,20 +65,19 @@ For manual setup, use the [CLI](usage.md). Existing registered projects must exp
 
 Once can prepare and validate a capability candidate for a supported successful task. The user explicitly approves activation. Later relevant requests can receive context for the appropriate Skill; actual file writes require the version-specific authorization and per-run confirmation.
 
-## Update or disable
-
-To migrate an existing data directory:
+## Diagnose, update, or uninstall
 
 ```bash
-python3 -m once --data-dir "$HOME/.local/share/once/data" migrate
+python3 -m once doctor --host codex --workspace "$PWD"
+python3 -m once update --host codex
+python3 -m once uninstall --host codex
 ```
 
-Use the host's plugin update and hook review flows, or generate a new local bundle for a new version. To stop daily integration for a project, use the project Skill or `disable-daily` command. To uninstall, use the host's native commands:
+Substitute `claude-code` for the Claude Code profile. `doctor` reports host and plugin state, data binding, schema compatibility, and whether daily mode is enabled for the workspace. Hook trust is reviewed inside Codex. If the database reports `migration_required`, migrate it explicitly with `python3 -m once --data-dir <directory> migrate`, then retry the update.
 
-```bash
-codex plugin remove once@once-local
-claude plugin uninstall once@once-local
-```
+Run `update` from the new source checkout. It reuses the registered bundle’s data directory and re-registers the local source. The existing source bundle must still be readable. If a native command fails after registration changes, retry the same update command. Restart the host and review its hooks or permissions after updating. For host CLI details, see [Codex plugins](https://developers.openai.com/codex/plugins) and [Claude Code plugins reference](https://code.claude.com/docs/en/plugins-reference).
+
+To stop daily integration in one project, use the project Skill or `disable-daily`. `uninstall` removes the selected host’s Once plugin and local marketplace and preserves the shared data directory. Restart any running host sessions after removal.
 
 Project data maintenance is explicit. See [privacy and execution boundaries](privacy.md) for retention and forgetting.
 

@@ -309,6 +309,9 @@ _MIGRATIONS = (
 )
 
 
+SCHEMA_VERSION = len(_MIGRATIONS)
+
+
 class Database:
     def __init__(self, root: Path, *, timeout: float, create: bool):
         self.path = root / "once.sqlite3"
@@ -329,9 +332,9 @@ class Database:
 
         with self.transaction(write=create) as connection:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-            if version > len(_MIGRATIONS) or (not create and version != len(_MIGRATIONS)):
+            if version > SCHEMA_VERSION or (not create and version != SCHEMA_VERSION):
                 raise StoreUnavailable()
-            for index in range(version, len(_MIGRATIONS)):
+            for index in range(version, SCHEMA_VERSION):
                 for statement in _MIGRATIONS[index]:
                     connection.execute(statement)
                 connection.execute(f"PRAGMA user_version = {index + 1}")

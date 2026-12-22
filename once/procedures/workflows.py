@@ -126,6 +126,38 @@ def _shape(document):
              for step in document["steps"]])
 
 
+def _valid_topics(topics):
+    return (type(topics) is list and 1 <= len(topics) <= 4
+            and all(type(word) is str and _TOPIC.fullmatch(word) and word not in _GENERIC
+                    and not _SENSITIVE.search(word) for word in topics)
+            and len(set(topics)) == len(topics))
+
+
+def _valid_conditions(conditions):
+    return (type(conditions) is list and 1 <= len(conditions) <= 4
+            and all(type(value) is str and value in PRECONDITIONS for value in conditions)
+            and len(set(conditions)) == len(conditions))
+
+
+def _portable(item):
+    return {"intent": item["intent"], "topics": sorted(item["topics"]),
+            "preconditions": sorted(item["preconditions"]),
+            "steps": [{name: step[name] for name in ("action", "resource")} for step in item["steps"]]}
+
+
+def _valid_portable(item):
+    if (type(item) is not dict or set(item) != {"intent", "topics", "preconditions", "steps"}
+            or item["intent"] not in tuple(intent for intent, _ in _INTENTS)
+            or not _valid_topics(item["topics"]) or not _valid_conditions(item["preconditions"])):
+        return False
+    steps = item["steps"]
+    return (type(steps) is list and 2 <= len(steps) <= 6
+            and all(type(step) is dict and set(step) == {"action", "resource"}
+                    and type(step["action"]) is str and step["action"] in ACTIONS
+                    and step["resource"] in RESOURCES for step in steps)
+            and steps[-1]["action"] == "verify" and any(step["action"] == "edit" for step in steps))
+
+
 def _view(row):
     document = json.loads(row["proposal_json"])
     return {"workflow_id": row["workflow_id"], "intent": document["intent"], "topics": document["topics"],
@@ -273,7 +305,7 @@ class WorkflowService:
                         connection, policy, workflow, _fingerprint(policy, key), current)):
                     return {"error": "stale_workflow"}
                 item = _view(workflow) if workflow is not None else None
-                return reuse.act(connection, policy, key, selected, item, action, body, _event_rows(connection, watch))
+                return reuse.act(connection, policy, key, selected, item, action, body, _event_rows(connection, watch), current)
         except (StoreUnavailable, OSError, ValueError):
             return {"error": "unavailable"}
 
@@ -302,12 +334,7 @@ class WorkflowService:
                 "topics", "preconditions", "steps", "replaces"}:
             raise ValueError("invalid_proposal")
         topics, conditions, steps = (proposal[name] for name in ("topics", "preconditions", "steps"))
-        if (type(topics) is not list or not 1 <= len(topics) <= 4
-                or any(type(word) is not str or not _TOPIC.fullmatch(word) or word in _GENERIC
-                       or _SENSITIVE.search(word) for word in topics)
-                or len(set(topics)) != len(topics) or type(conditions) is not list or not 1 <= len(conditions) <= 4
-                or any(type(condition) is not str or condition not in PRECONDITIONS for condition in conditions)
-                or len(set(conditions)) != len(conditions) or type(steps) is not list or not 2 <= len(steps) <= 6):
+        if not _valid_topics(topics) or not _valid_conditions(conditions) or type(steps) is not list or not 2 <= len(steps) <= 6:
             raise ValueError("invalid_proposal")
         rows = {row["event_id"]: row for row in _event_rows(connection, watch)}
         fingerprint = _fingerprint(policy, key)
@@ -391,11 +418,14 @@ class WorkflowService:
         if watch is None:
             return
         try:
-            if (watch["proposal_json"] is None or watch["turn_ref"] != turn_ref
+            if (watch["turn_ref"] != turn_ref
                     or watch["consent_version"] != policy.consent_version or watch["started_at"] < timestamp(now - TURN_TTL)
                     or payload.get("stop_hook_active") is True):
                 return
             if not self._complete_source(connection, policy, watch, checkpoint=event["sequence"]):
+                return
+            reuse.finish_feedback(connection, watch, _event_rows(connection, watch), now)
+            if watch["proposal_json"] is None:
                 return
             stored = json.loads(watch["proposal_json"])
             proposed = {name: stored[name] for name in ("topics", "preconditions")}
@@ -473,6 +503,71 @@ class WorkflowService:
                                                   utc_time(now), semantic=semantic)
         except (StoreUnavailable, OSError, ValueError):
             return {"error": "unavailable"}
+
+    def feedback(self, *, workspace, now=None):
+        with self.store.database.transaction() as connection:
+            policy = _eligible_policy(connection, workspace)
+            if policy is None:
+                return {"error": "not_authorized"}
+            rows = connection.execute("""SELECT workflow_id, revision, source_host, outcome, check_event_id, recorded_at
+                FROM workflow_feedback WHERE project_id = ? AND recorded_at >= ?
+                ORDER BY recorded_at DESC, request_id LIMIT 100""",
+                                      (policy.project_id, timestamp(utc_time(now) - MEMORY_TTL)))
+            return {"state": "listed", "feedback": [dict(row) for row in rows]}
+
+    def export_workflows(self, *, workspace, now=None):
+        with self.store.database.transaction() as connection:
+            policy = _eligible_policy(connection, workspace)
+            if policy is None:
+                return {"error": "not_authorized"}
+            current = utc_time(now)
+            key = self.store.keys.read(policy.key_ref)
+            fingerprint = _fingerprint(policy, key)
+            rows = connection.execute("SELECT * FROM workflows WHERE project_id = ? AND state = 'ready' ORDER BY workflow_id",
+                                      (policy.project_id,))
+            drafts = {}
+            for row in rows:
+                if _available(connection, policy, row, fingerprint, current):
+                    item = _portable(_view(row))
+                    drafts[reference(key, "once-workflow-draft-v1", item)] = item
+            return {"schema": "once-workflow-drafts-v1", "workflows": list(drafts.values())}
+
+    def import_workflows(self, *, workspace, bundle, now=None):
+        if (type(bundle) is not dict or set(bundle) != {"schema", "workflows"}
+                or bundle["schema"] != "once-workflow-drafts-v1" or type(bundle["workflows"]) is not list
+                or len(bundle["workflows"]) > MAX_WORKFLOWS or not all(map(_valid_portable, bundle["workflows"]))):
+            return {"error": "invalid_bundle"}
+        current = utc_time(now)
+        with self.store.database.transaction(write=True) as connection:
+            policy = _eligible_policy(connection, workspace)
+            if policy is None:
+                return {"error": "not_authorized"}
+            project = policy.project_id
+            key = self.store.keys.read(policy.key_ref)
+            documents = [_portable(item) for item in bundle["workflows"]]
+            drafts = {reference(key, "once-workflow-draft-v1", item): item for item in documents}
+            connection.execute("DELETE FROM workflow_imports WHERE project_id = ? AND imported_at < ?",
+                               (project, timestamp(current - MEMORY_TTL)))
+            existing = {row["draft_id"] for row in connection.execute(
+                "SELECT draft_id FROM workflow_imports WHERE project_id = ?", (project,))}
+            new = drafts.keys() - existing
+            if len(existing) + len(new) > MAX_WORKFLOWS:
+                return {"error": "draft_limit"}
+            connection.executemany("INSERT INTO workflow_imports VALUES (?,?,?,?)",
+                                   [(project, draft_id, json.dumps(drafts[draft_id], ensure_ascii=False),
+                                     timestamp(current)) for draft_id in sorted(new)])
+            return {"state": "imported", "added": len(new), "duplicates": len(documents) - len(new)}
+
+    def imported_workflows(self, *, workspace, now=None):
+        with self.store.database.transaction() as connection:
+            policy = _eligible_policy(connection, workspace)
+            if policy is None:
+                return {"error": "not_authorized"}
+            rows = connection.execute("""SELECT draft_id, document, imported_at FROM workflow_imports
+                WHERE project_id = ? AND imported_at >= ? ORDER BY draft_id""",
+                                      (policy.project_id, timestamp(utc_time(now) - MEMORY_TTL)))
+            return {"state": "listed", "drafts": [{"draft_id": row["draft_id"], "imported_at": row["imported_at"],
+                                                  "workflow": json.loads(row["document"])} for row in rows]}
 
     def list(self, *, workspace):
         try:

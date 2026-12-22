@@ -314,6 +314,22 @@ _MIGRATIONS = (
             FOREIGN KEY(project_id, request_id) REFERENCES workflow_turns(project_id, request_id) ON DELETE CASCADE
         )""",
     ),
+    (
+        """CREATE TABLE workflow_feedback (
+            project_id TEXT NOT NULL, request_id TEXT NOT NULL, workflow_id TEXT NOT NULL,
+            revision INTEGER NOT NULL, source_host TEXT NOT NULL, outcome TEXT NOT NULL,
+            check_event_id TEXT NOT NULL, recorded_at TEXT NOT NULL,
+            PRIMARY KEY(project_id, request_id),
+            FOREIGN KEY(project_id, request_id) REFERENCES events(project_id, event_id) ON DELETE CASCADE,
+            FOREIGN KEY(project_id, check_event_id) REFERENCES events(project_id, event_id) ON DELETE CASCADE
+        )""",
+        "CREATE INDEX workflow_feedback_revision ON workflow_feedback(project_id,workflow_id,revision,recorded_at)",
+        """CREATE TABLE workflow_imports (
+            project_id TEXT NOT NULL REFERENCES projects(project_id), draft_id TEXT NOT NULL,
+            document TEXT NOT NULL, imported_at TEXT NOT NULL,
+            PRIMARY KEY(project_id, draft_id)
+        )""",
+    ),
 )
 
 

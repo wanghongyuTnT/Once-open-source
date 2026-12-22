@@ -138,7 +138,7 @@ class HostExecutionTest(M3Fixture):
 
     def test_v6_database_upgrade_keeps_validated_preview_without_write_grant(self):
         with self.store.database.transaction(write=True) as connection:
-            for table in ("workflow_reuse", "workflow_observations", "workflow_turns", "workflows", "procedure_observations", "procedures", "daily_turns", "daily_projects", "retired_keys", "scheduled_tasks", "schedules", "corrections", "run_steps", "runs", "execution_grants"):
+            for table in ("workflow_feedback", "workflow_imports", "workflow_reuse", "workflow_observations", "workflow_turns", "workflows", "procedure_observations", "procedures", "daily_turns", "daily_projects", "retired_keys", "scheduled_tasks", "schedules", "corrections", "run_steps", "runs", "execution_grants"):
                 connection.execute(f"DROP TABLE {table}")
             connection.execute("PRAGMA user_version = 6")
         migrated = EventStore(self.store.database.path.parent)

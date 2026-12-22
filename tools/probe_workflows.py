@@ -213,6 +213,10 @@ def run(root, codex_model, claude_model):
                 factory=lambda _: task(claude_model, field="normalize_title", expression="value.strip()", value=" a ",
                                        expected="a", learn=False, use_memory=True, skill=True))
     assert claude_model.workflow_packet["workflows"][0]["revision"] == 2
+    feedback = service.feedback(workspace=work)["feedback"]
+    assert {(item["source_host"], item["outcome"], item["revision"]) for item in feedback} == {
+        ("codex", "passed", 2), ("claude-code", "passed", 2)}
+    assert len(feedback) == 2
     claude_turn(claude, claude_model, work, "请说明如何修复输入验证。")
     assert claude_model.workflow_packet is None
     claude_turn(claude, claude_model, work, "请解释 README 的结构。")
@@ -222,6 +226,7 @@ def run(root, codex_model, claude_model):
             "codex_to_claude": True, "claude_native_skill_invoked": True, "explicit_correction_revision": 2,
             "claude_to_codex": True, "corrected_inspection_reused": True, "distinct_tasks_completed": 4, "unrelated_prompt_silent": True,
             "actual_project_test_runs": 4, "source_provenance_distinguished": True, "guarded_reuse_in_both_hosts": True,
+            "local_feedback_from_both_hosts": True,
             "chinese_and_english_aliases_recalled_in_native_hooks": True, "informational_prompt_silent": True}
 
 

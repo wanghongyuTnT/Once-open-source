@@ -70,6 +70,8 @@ def _parser() -> argparse.ArgumentParser:
     guarded.add_argument("action", choices=("plan", "confirm", "verify", "cancel"))
     guarded.add_argument("--workspace", default=".")
     guarded.add_argument("--request-id", required=True)
+    for name in ("workflow-feedback", "workflow-export", "workflow-import", "workflow-drafts"):
+        commands.add_parser(name).add_argument("--workspace", default=".")
     recall = commands.add_parser("recall")
     recall.add_argument("query")
     recall.add_argument("--workspace", default=".")
@@ -336,6 +338,14 @@ def _run(args) -> dict | list:
         if args.command == "workflow-reuse":
             body = None if args.action == "plan" else _read_json("invalid_reuse_request")
             return service.reuse(workspace=args.workspace, request_id=args.request_id, action=args.action, body=body)
+        if args.command == "workflow-feedback":
+            return service.feedback(workspace=args.workspace)
+        if args.command == "workflow-export":
+            return service.export_workflows(workspace=args.workspace)
+        if args.command == "workflow-import":
+            return service.import_workflows(workspace=args.workspace, bundle=_read_json("invalid_bundle"))
+        if args.command == "workflow-drafts":
+            return service.imported_workflows(workspace=args.workspace)
         return service.set_enabled(workspace=args.workspace, workflow_id=args.workflow_id,
                                    enabled=args.command == "workflow-resume", revision=args.expected_revision)
     if args.command in ("recall", "procedures", "procedure-pause", "procedure-resume"):

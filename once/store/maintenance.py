@@ -20,7 +20,7 @@ from once.store.queue import EventQueue, loss_name
 from once.store.scheduled import reference
 
 
-DATA_TABLES = ("workflow_reuse", "workflow_observations", "workflow_turns", "workflows", "procedure_observations", "procedures", "daily_turns", "daily_projects", "scheduled_tasks", "schedules", "corrections", "run_steps", "runs", "execution_grants",
+DATA_TABLES = ("workflow_feedback", "workflow_imports", "workflow_reuse", "workflow_observations", "workflow_turns", "workflows", "procedure_observations", "procedures", "daily_turns", "daily_projects", "scheduled_tasks", "schedules", "corrections", "run_steps", "runs", "execution_grants",
                "validations", "validation_runs", "versions", "capabilities", "task_events", "tasks",
                "evidence", "pending_events", "events", "capture_gaps", "history_imports")
 
@@ -85,6 +85,11 @@ def _delete_expired(connection, policy, cutoff, now):
                                       (project, cutoff)):
             removed_sessions[row["session_ref"]] += row["n"]
     removed = {}
+    feedback_before = connection.execute("SELECT count(*) FROM workflow_feedback WHERE project_id = ?", (project,)).fetchone()[0]
+    workflow_cutoff = max(cutoff, timestamp(now - timedelta(days=30)))
+    for table, column in (("workflow_feedback", "recorded_at"), ("workflow_imports", "imported_at")):
+        removed[table] = connection.execute(f"DELETE FROM {table} WHERE project_id = ? AND {column} < ?",
+                                            (project, workflow_cutoff)).rowcount
     observations_before = connection.execute("SELECT count(*) FROM workflow_observations WHERE project_id = ?", (project,)).fetchone()[0]
     reuse_before = connection.execute("SELECT count(*) FROM workflow_reuse WHERE project_id = ?", (project,)).fetchone()[0]
     removed["workflow_turns"] = connection.execute("DELETE FROM workflow_turns WHERE project_id = ? AND started_at < ?",
@@ -106,6 +111,7 @@ def _delete_expired(connection, policy, cutoff, now):
     for table in ("events", "pending_events"):
         removed[table] = connection.execute(f"DELETE FROM {table} WHERE project_id = ? AND received_at < ?",
                                             (project, cutoff)).rowcount
+    removed["workflow_feedback"] = feedback_before - connection.execute("SELECT count(*) FROM workflow_feedback WHERE project_id = ?", (project,)).fetchone()[0]
     removed["workflows"] += workflow_count - connection.execute("SELECT count(*) FROM workflows WHERE project_id = ?", (project,)).fetchone()[0]
     removed["workflow_observations"] = observations_before - connection.execute("SELECT count(*) FROM workflow_observations WHERE project_id = ?", (project,)).fetchone()[0]
     removed["workflow_reuse"] = reuse_before - connection.execute("SELECT count(*) FROM workflow_reuse WHERE project_id = ?", (project,)).fetchone()[0]
@@ -225,6 +231,8 @@ class MaintenanceService:
         last = [connection.execute("SELECT coalesce(max(sequence),0) FROM events WHERE project_id = ?", (project,)).fetchone()[0],
                 connection.execute("SELECT coalesce(max(queue_id),0) FROM pending_events WHERE project_id = ?", (project,)).fetchone()[0]]
         mutable_views = (
+            ("workflow_feedback", "request_id, outcome, check_event_id", "request_id"),
+            ("workflow_imports", "draft_id, imported_at", "draft_id"),
             ("workflow_reuse", "request_id, plan_json", "request_id"),
             ("workflow_observations", "event_id, tool_kind, failed", "event_id"),
             ("workflow_turns", "request_id, started_at, proposal_json, proposal_fingerprint", "request_id"),

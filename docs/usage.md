@@ -129,3 +129,17 @@ When the current development request matches a saved workflow, `once-workflows` 
 4. `cancel` takes JSON with `ticket` and closes the plan. Existing edits stay in the workspace for host and user review. Ending or disabling the turn invalidates its plan.
 
 After upgrading from 0.8.0, run `python3 -m once --data-dir <directory> migrate` before updating the host plugin. `doctor` reports whether the local schema requires migration.
+
+## Workflow feedback and portable drafts
+
+Use `workflow-feedback --workspace <root>` to view up to 100 recent check receipts. A successful `workflow-reuse verify` records a passed check receipt. A complete turn with a confirmed plan can record a failed receipt for an expected check whose last observed attempt failed. Receipts identify the original workflow revision and observed check. Use an explicit correction and a new successful run to revise a workflow.
+
+```bash
+python3 -m once --data-dir <data> workflow-export --workspace <source> > drafts.json
+python3 -m once --data-dir <data> workflow-import --workspace <target> < drafts.json
+python3 -m once --data-dir <data> workflow-drafts --workspace <target>
+```
+
+The JSON includes workflow intent, topics, preconditions, and action categories. Review topic words before sharing the file. Import deduplicates within the destination project and stores reviewable drafts. Relearn the workflow using live target-project evidence to make it available for recall. Feedback and drafts expire from views after 30 days. Retention pruning and project forgetting remove local records. Treat external JSON exports as separate files.
+
+Upgrading from 0.9.0 requires `python3 -m once --data-dir <directory> migrate` before updating the host plugin.

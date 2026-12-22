@@ -1,4 +1,5 @@
 import io
+from datetime import timedelta
 import json
 from pathlib import Path
 import tempfile
@@ -9,6 +10,7 @@ from once.adapters.claude.hook import observe as claude_observe
 from once.adapters.codex.hook import observe as codex_observe
 from once.procedures.workflows import WorkflowService
 from once.store import EventStore
+from once.store.evidence import utc_time
 from once.store.maintenance import MaintenanceService
 
 
@@ -99,6 +101,48 @@ class WorkflowTest(unittest.TestCase):
                          "checks_verified")
         self.hook("Stop", **opts)
         self.assertEqual(self.service.reuse(**call, action="plan")["error"], "unavailable_request")
+        feedback = self.service.feedback(workspace=self.work)["feedback"]
+        self.assertEqual([(item["outcome"], item["source_host"]) for item in feedback], [("passed", "codex")])
+        self.hook("Stop", **opts)
+        self.assertEqual(self.service.feedback(workspace=self.work)["feedback"], feedback)
+
+    def test_portable_import_is_deduplicated_and_has_no_recall_authority(self):
+        self.learn_topics("training", ["validation"])
+        bundle = self.service.export_workflows(workspace=self.work)
+        serialized = json.dumps(bundle)
+        for private in ("source.py", "argv", "event_id", "workflow_id", str(self.work)):
+            self.assertNotIn(private, serialized)
+        other = self.work.parent / "other"
+        other.mkdir()
+        self.store.authorize_project("other", other, mode="evidence", daily=True)
+        self.assertEqual(self.service.import_workflows(workspace=other, bundle=bundle)["added"], 1)
+        self.assertEqual(self.service.import_workflows(workspace=other, bundle=bundle)["duplicates"], 1)
+        self.assertEqual(self.service.recall(workspace=other, query="Fix validation")["state"], "no_match")
+        self.assertEqual(len(self.service.imported_workflows(workspace=other)["drafts"]), 1)
+        bundle["workflows"][0]["steps"][0]["argv"] = ["unexpected"]
+        self.assertEqual(self.service.import_workflows(workspace=other, bundle=bundle)["error"], "invalid_bundle")
+        maintenance = MaintenanceService(self.store)
+        preview = maintenance.preview_forget(project_id="other", workspace=other)
+        result = maintenance.forget(project_id="other", workspace=other, ticket=preview["ticket"])
+        self.assertEqual(result["removed"]["workflow_imports"], 1)
+
+    def test_failed_check_feedback_expires_and_does_not_revise_the_workflow(self):
+        self.learn_topics("training", ["validation"])
+        opts = {"session": "failed", "host": "claude-code"}
+        request = self.hook("UserPromptSubmit", prompt="Fix validation again", **opts)["event_id"]
+        args = {"workspace": self.work, "request_id": request}
+        plan = self.service.reuse(**args, action="plan")
+        approval = {"ticket": plan["ticket"], "approved": True, "preconditions": plan["workflow"]["preconditions"]}
+        self.assertEqual(self.service.reuse(**args, action="confirm", body=approval)["state"], "confirmed")
+        failed = self.hook("PostToolUseFailure", command="python3 -m unittest discover -s tests -q", **opts)
+        self.hook("Stop", **opts)
+        feedback, = self.service.feedback(workspace=self.work)["feedback"]
+        self.assertEqual((feedback["outcome"], feedback["check_event_id"]), ("failed", failed["event_id"]))
+        self.assertEqual(self.recall("Fix validation")["workflows"][0]["revision"], plan["workflow"]["revision"])
+        later = utc_time() + timedelta(days=31)
+        self.assertEqual(self.service.feedback(workspace=self.work, now=later)["feedback"], [])
+        removed = MaintenanceService(self.store).prune(project_id="demo", workspace=self.work, days=90, now=later)
+        self.assertEqual(removed["removed"]["workflow_feedback"], 1)
 
     def test_guarded_reuse_cancel_closes_the_turn_plan(self):
         self.learn_topics("training", ["validation"])

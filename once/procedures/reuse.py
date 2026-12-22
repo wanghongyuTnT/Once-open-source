@@ -10,6 +10,7 @@ import stat
 from once.domain.events import valid_reference
 from once.procedures.commands import BY_CODE
 from once.store.events import workspace_policy
+from once.store.evidence import timestamp
 from once.store.scheduled import reference
 
 
@@ -73,7 +74,7 @@ def _save(connection, selected, plan):
                        (json.dumps(plan), selected["project_id"], selected["request_id"]))
 
 
-def act(connection, policy, key, selected, item, action, body, observations):
+def act(connection, policy, key, selected, item, action, body, observations, now):
     plan = json.loads(selected["plan_json"]) if selected["plan_json"] is not None else None
     if action == "plan" and plan is not None and plan["state"] != "planned":
         return {"error": "reuse_closed"}
@@ -131,8 +132,36 @@ def act(connection, policy, key, selected, item, action, body, observations):
         return {"error": "checks_unverified"}
     plan["state"] = "checks_verified"
     _save(connection, selected, plan)
+    record_feedback(connection, selected, "passed", checks[-1]["event_id"], now)
     return {"state": "checks_verified", "checks": [{"event_id": check["event_id"], "result": check["result"]}
                                                    for check in checks]}
+
+
+def record_feedback(connection, selected, outcome, event_id, now):
+    project, request = selected["project_id"], selected["request_id"]
+    connection.execute("""INSERT INTO workflow_feedback
+        SELECT ?, ?, ?, ?, host, ?, ?, ? FROM events WHERE project_id = ? AND event_id = ?
+        ON CONFLICT(project_id, request_id) DO NOTHING""",
+                       (project, request, selected["workflow_id"], selected["revision"],
+                        outcome, event_id, timestamp(now), project, request))
+
+
+def finish_feedback(connection, watch, observations, now):
+    selected, workflow = selected_reuse(connection, watch)
+    if workflow is None or selected["plan_json"] is None:
+        return
+    plan = json.loads(selected["plan_json"])
+    if plan["state"] != "confirmed":
+        return
+    document = json.loads(workflow["proposal_json"])
+    remaining = {tuple(step["argv"]) for step in document["steps"] if step["action"] == "verify"}
+    for row in reversed(observations):
+        spec = BY_CODE.get(row["step_id"])
+        if row["sequence"] > plan["after"] and spec and tuple(spec[0]) in remaining:
+            remaining.remove(tuple(spec[0]))
+            if row["outcome"] == "failed" and row["fingerprint"] == workflow["fingerprint"]:
+                record_feedback(connection, selected, "failed", row["event_id"], now)
+                return
 
 
 def observe_check(connection, policy, key, watch, event_id, item_loader):

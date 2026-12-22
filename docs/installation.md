@@ -22,7 +22,7 @@ Restart the host. In Codex, review the bundled hooks through the host’s native
 From the repository:
 
 ```bash
-python3 -m once build-daily-bundle ./dist/once-daily-0.9.0 \
+python3 -m once build-daily-bundle ./dist/once-daily-0.10.0 \
   --shared-data-dir "$HOME/.local/share/once/data"
 ```
 
@@ -37,7 +37,7 @@ mkdir -p -m 700 "$HOME/.local/share/once/data"
 ### Codex
 
 ```bash
-codex plugin marketplace add "$(pwd)/dist/once-daily-0.9.0/codex"
+codex plugin marketplace add "$(pwd)/dist/once-daily-0.10.0/codex"
 codex plugin add once@once-local
 ```
 
@@ -46,7 +46,7 @@ Review the bundled hooks through the host's hook review flow and start a new ses
 ### Claude Code
 
 ```bash
-claude plugin marketplace add "$(pwd)/dist/once-daily-0.9.0/claude"
+claude plugin marketplace add "$(pwd)/dist/once-daily-0.10.0/claude"
 claude plugin install once@once-local --scope user
 ```
 

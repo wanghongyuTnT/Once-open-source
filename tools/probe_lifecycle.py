@@ -1,8 +1,10 @@
 """Exercise lifecycle commands with real plugin managers in disposable profiles."""
 
+import argparse
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 from unittest.mock import patch
@@ -19,18 +21,32 @@ from tools.probe_codex import IsolatedProbe
 from tools.probe_daily import DailyClaudeFixture, server
 
 
-def run(root, model):
+def run(root, model, previous_source=None):
     workspace = root / "work"
     workspace.mkdir()
     data = root / "data"
-    historical = "0.7.0"
-    with patch("once.adapters.installation.PLUGIN_VERSION", historical), patch(
-            "once.adapters.codex.plugin.PLUGIN_VERSION", historical), patch(
-            "once.adapters.claude.plugin.PLUGIN_VERSION", historical):
-        previous = build_daily_bundle(root / "previous", data)
+    previous = root / "previous"
+    if previous_source is None:
+        historical = "0.7.0"
+        with patch("once.adapters.installation.PLUGIN_VERSION", historical), patch(
+                "once.adapters.codex.plugin.PLUGIN_VERSION", historical), patch(
+                "once.adapters.claude.plugin.PLUGIN_VERSION", historical):
+            build_daily_bundle(previous, data)
+        EventStore(data).authorize_project("demo", workspace, mode="evidence", daily=True)
+    else:
+        def previous_cli(*args):
+            subprocess.run([sys.executable, "-I", "-B", "-c",
+                            "import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); "
+                            "runpy.run_module('once',run_name='__main__')",
+                            str(previous_source), *args], cwd=previous_source, check=True, capture_output=True)
+
+        previous_cli("build-daily-bundle", str(previous), "--shared-data-dir", str(data))
+        previous_cli("--data-dir", str(data), "authorize", "demo", "--scope", str(workspace),
+                     "--mode", "evidence", "--daily")
+        historical = json.loads((previous / "install.json").read_text())["version"]
+        assert historical != PLUGIN_VERSION
     bundle = prepared_bundle(data, "once-local")
-    store = EventStore(data)
-    store.authorize_project("demo", workspace, mode="evidence", daily=True)
+    store = EventStore(data, create=False)
     db = data / "once.sqlite3"
     baseline = db.read_bytes()
 
@@ -56,7 +72,7 @@ def run(root, model):
         assert probe.uninstall()["state"] == "uninstalled"
         assert probe.uninstall()["state"] == "already_uninstalled"
 
-        # Pre-existing native install created by the v0.7 manual instructions.
+        # Pre-existing native install created by the manual instructions.
         probe._market_add(previous / probe.folder)
         probe._plugin_add()
         old = probe.doctor(workspace=workspace)
@@ -96,10 +112,15 @@ def run(root, model):
     assert db.read_bytes() == baseline and store.project_status(workspace)["daily"]
     store.disable_daily("demo", workspace)
     assert all(not probe.doctor(data, workspace)["data"]["project"]["daily"] for probe in (codex_probe, claude_probe))
-    return {"hosts": results, "shared_database_preserved": True, "codex_hook_review_required": True,
+    return {"hosts": results, "previous_source": "checkout" if previous_source else "fixture",
+            "shared_database_preserved": True, "codex_hook_review_required": True,
             "project_daily_disable_visible": True}
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--previous-source", type=Path, help="Trusted older Once checkout with a compatible schema")
+    arguments = parser.parse_args()
+    previous_source = arguments.previous_source.resolve(strict=True) if arguments.previous_source else None
     with tempfile.TemporaryDirectory(prefix="once-lifecycle-") as directory, server(DailyClaudeFixture) as model:
-        print(json.dumps(run(Path(directory).resolve(), model), indent=2))
+        print(json.dumps(run(Path(directory).resolve(), model, previous_source), indent=2))

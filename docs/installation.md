@@ -4,6 +4,16 @@
 
 Python 3.11 or newer, a supported local Codex or Claude Code CLI, and an actual project directory. The bundled runtime currently targets local environments with the filesystem primitives available on macOS and Linux. The optional Claude Code integration probe requires macOS.
 
+## Compatibility
+
+| Layer | Versions and platforms | Validation |
+|---|---|---|
+| Once core and bundled launchers | Python 3.11 and 3.14 on Ubuntu and macOS | CI runs the offline suite and generated launcher checks |
+| Native Codex CLI | 0.179.0 on macOS | Isolated installation, upgrade, learning and reuse |
+| Native Claude Code CLI | 2.1.226 on macOS | Isolated installation, upgrade, learning and reuse |
+
+Native Linux and desktop clients are unverified. Tests of native hosts use disposable profiles, synthetic workspaces and local fixture model replies. Other host versions may differ in their plugin commands or hook handling.
+
 ## Install
 
 From the Once source checkout, run the command for your host:
@@ -22,7 +32,7 @@ Restart the host. In Codex, review the bundled hooks through the host’s native
 From the repository:
 
 ```bash
-python3 -m once build-daily-bundle ./dist/once-daily-0.11.0 \
+python3 -m once build-daily-bundle ./dist/once-daily-0.12.0 \
   --shared-data-dir "$HOME/.local/share/once/data"
 ```
 
@@ -37,7 +47,7 @@ mkdir -p -m 700 "$HOME/.local/share/once/data"
 ### Codex
 
 ```bash
-codex plugin marketplace add "$(pwd)/dist/once-daily-0.11.0/codex"
+codex plugin marketplace add "$(pwd)/dist/once-daily-0.12.0/codex"
 codex plugin add once@once-local
 ```
 
@@ -46,7 +56,7 @@ Review the bundled hooks through the host's hook review flow and start a new ses
 ### Claude Code
 
 ```bash
-claude plugin marketplace add "$(pwd)/dist/once-daily-0.11.0/claude"
+claude plugin marketplace add "$(pwd)/dist/once-daily-0.12.0/claude"
 claude plugin install once@once-local --scope user
 ```
 
@@ -65,6 +75,10 @@ For manual setup, use the [CLI](usage.md). Existing registered projects must exp
 
 Once can prepare and validate a capability candidate for a supported successful task. The user explicitly approves activation. Later relevant requests can receive context for the appropriate Skill; actual file writes require the version-specific authorization and per-run confirmation.
 
+## Upgrade from 0.11.0
+
+Get the [v0.12.0 source](https://github.com/wanghongyuTnT/Once-open-source/releases/tag/v0.12.0) and run `python3 -m once --version` from that directory. Run `doctor` against your workspace, then update each installed host. Versions 0.11.0 and 0.12.0 use schema 14. For earlier versions, follow the migration status reported by `doctor`. Restart both hosts after updating. Keep the previous source directory available until both upgrades succeed.
+
 ## Diagnose, update, or uninstall
 
 ```bash
@@ -82,3 +96,14 @@ To stop daily integration in one project, use the project Skill or `disable-dail
 Project data maintenance is explicit. See [privacy and execution boundaries](privacy.md) for retention and forgetting.
 
 After enabling evidence mode, keep using the original agent for ordinary development. Eligible development requests can carry Once workflow context; the host uses the bundled `once-workflows` Skill when it completes a genuinely reusable task with a supported successful check. No separate conversation is required. The host may make two local CLI calls to read observations and submit the structured summary.
+
+## Verify in an isolated project
+
+```bash
+python3 -B -m unittest discover -s tests -v
+python3 -B tools/probe_workflows.py
+python3 -B tools/probe_workflows.py --paired-pilot
+python3 -B tools/probe_lifecycle.py --previous-source /path/to/trusted-0.11.0-source
+```
+
+The workflow probe learns from a synthetic change, recalls it across hosts, corrects it, verifies the reused checks, and records feedback. The lifecycle probe builds the earlier source to exercise the upgrade and compares shared database bytes before and after. The native probes require both host CLIs on macOS.

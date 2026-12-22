@@ -17,7 +17,7 @@ from once.adapters.workflow_skill import WORKFLOW_SKILL
 from once.console.server import STATIC_DIR, STATIC_FILES
 
 
-PLUGIN_VERSION = "0.11.0"
+PLUGIN_VERSION = "0.12.0"
 SKILLS = (("once-learn", LEARNING_SKILL), ("once-add-boolean-flag", REUSE_SKILL),
           ("once-diagnose-build", BUILD_SKILL), ("once-bug-review", BUG_SKILL),
           ("once-scheduled-tasks", SCHEDULE_SKILL), ("once-project", PROJECT_SKILL),

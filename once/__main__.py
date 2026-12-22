@@ -12,6 +12,7 @@ from once.adapters.codex.plugin import build_marketplace, build_plugin
 from once.adapters.claude.plugin import build_plugin as build_claude_plugin
 from once.adapters.claude.plugin import build_marketplace as build_claude_marketplace
 from once.adapters.installation import build_daily_bundle
+from once.adapters.packaging import PLUGIN_VERSION
 from once.adapters.lifecycle import NativePlugin, default_data_directory, prepared_bundle
 from once.adapters.runtime import data_directory
 from once.assistance.service import AssistanceService
@@ -41,6 +42,7 @@ from once.store.queue import EventQueue
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="once")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {PLUGIN_VERSION}")
     parser.add_argument("--data-dir", help="Once 本地数据目录，缺省使用插件配置或环境变量")
     commands = parser.add_subparsers(dest="command", required=True)
     authorize = commands.add_parser("authorize")

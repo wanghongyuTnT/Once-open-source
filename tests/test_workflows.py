@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from once.adapters.claude.hook import observe as claude_observe
 from once.adapters.codex.hook import observe as codex_observe
@@ -60,6 +61,62 @@ class WorkflowTest(unittest.TestCase):
 
     def recall(self, query):
         return self.service.recall(workspace=self.work, query=query)
+
+    def learn_topics(self, session, topics):
+        request, draft, opts = self.observe(session=session)
+        draft["topics"] = topics
+        self.assertEqual(self.submit(request, draft)["state"], "staged")
+        self.hook("Stop", **opts)
+
+    def test_direct_topics_beat_newer_partial_matches_and_id_lookup_is_exact(self):
+        self.learn_topics("older", ["validation", "pagination"])
+        self.learn_topics("newer", ["validation"])
+        ranked = self.recall("Fix validation in pagination")["workflows"]
+        self.assertEqual([len(item["topics"]) for item in ranked], [2, 1])
+        exact = self.recall(ranked[0]["workflow_id"])
+        self.assertEqual(exact["workflows"], ranked[:1])
+        self.assertEqual(self.recall("a" * 64)["state"], "no_match")
+
+    def test_local_semantic_recall_is_opt_in_and_below_literal_matches(self):
+        self.learn_topics("older", ["validation", "参数校验"])
+        for query in ("Fix input checking", "修复输入验证", "Fix input checks"):
+            with self.subTest(query=query):
+                self.assertEqual(self.recall(query)["state"], "no_match")
+                result = self.service.recall(workspace=self.work, query=query, semantic=True)
+                self.assertEqual(result["workflows"][0]["topics"], ["validation", "参数校验"])
+        self.learn_topics("newer", ["input-checking"])
+        result = self.service.recall(workspace=self.work, query="Fix input checking", semantic=True)
+        self.assertEqual(result["workflows"][0]["topics"], ["input-checking"])
+        for query in ("Explain how to fix input checking", "请说明如何修复输入验证",
+                      "Do not fix input checking", "别修复输入验证", "Fix input checking in another project",
+                      "Correct the remembered workflow for unrelated caching"):
+            with self.subTest(query=query):
+                self.assertEqual(self.service.recall(workspace=self.work, query=query, semantic=True)["state"], "no_match")
+
+    def test_hook_recall_uses_compact_bounded_context_and_excludes_query_text(self):
+        self.learn_topics("a", ["validation", "参数校验"])
+        result = self.hook("UserPromptSubmit", host="claude-code", session="b",
+                           prompt="Fix validation and run all checks. PRIVATE_QUERY")
+        context = result["hook_context"]
+        self.assertLessEqual(len(context.encode()), 2048)
+        self.assertIn("Once procedure context.", context)
+        self.assertIn("source.py", context)
+        self.assertNotIn("checkpoint_ref", context)
+        self.assertNotIn("PRIVATE_QUERY", context)
+
+    def test_oversized_workflow_context_keeps_a_resolvable_revision_reference(self):
+        self.learn_topics("a", ["validation"])
+        with patch("once.procedures.workflows.WORKFLOW_CONTEXT_BYTES", 480):
+            result = self.hook("UserPromptSubmit", host="claude-code", session="large",
+                               prompt="Fix validation again")
+        context = result["hook_context"]
+        self.assertLessEqual(len(context.encode()), 480)
+        packet = json.loads(context.split("Data: ", 1)[1])
+        self.assertEqual(packet["workflows"], [])
+        reference = packet["workflow_ref"]
+        item = self.recall(reference["workflow_id"])["workflows"][0]
+        self.assertEqual(item["revision"], reference["revision"])
+        self.assertIn("checkpoint_ref", item)
 
     def test_staged_multistep_candidate_finalizes_only_on_stop_and_recalls(self):
         request, draft, opts = self.observe()

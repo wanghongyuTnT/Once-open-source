@@ -136,6 +136,8 @@ def run(root, codex_model, claude_model):
         "import unittest\nimport validation\n\nclass TestValidation(unittest.TestCase):\n"
         "    def test_baseline(self):\n        self.assertEqual(validation.normalize_name('a'), 'a')\n")
     codex, claude, codex_plugin, claude_plugin = install_hosts(root, data, work, codex_model, claude_model)
+    codex.env["ONCE_LOCAL_SEMANTIC_RECALL"] = "1"
+    claude.env["ONCE_LOCAL_SEMANTIC_RECALL"] = "1"
     for model, plugin in ((codex_model, codex_plugin), (claude_model, claude_plugin)):
         model.plugin_path, model.workspace = plugin, work
     setup = command(codex_plugin, "enable-daily", "--workspace", str(work), "--mode", "evidence")
@@ -159,7 +161,7 @@ def run(root, codex_model, claude_model):
     assert corrected["revision"] == 2 and corrected["source_host"] == "claude-code"
     assert corrected["supersedes"] == initial["checkpoint_ref"]
     assert corrected["steps"][-1]["result"] == "host_success" and len(corrected["steps"]) == 4
-    codex_turn(codex, codex_model, "修复参数校验中的标签转换问题。",
+    codex_turn(codex, codex_model, "修复输入验证中的标签转换问题。",
                 factory=lambda _: task(codex_model, field="normalize_label", expression="value.upper()", value="ok",
                                        expected="OK", learn=False, use_memory=True))
     assert codex_model.workflow_packet["workflows"][0]["revision"] == 2
@@ -167,13 +169,18 @@ def run(root, codex_model, claude_model):
     source = (work / "validation.py").read_text()
     assert all(expression in source for expression in ("value.strip()", "value.lower()", "value.upper()"))
     assert len(service.list(workspace=work)["workflows"]) == 1
+    claude_turn(claude, claude_model, work, "Fix input checking for labels.")
+    assert claude_model.workflow_packet["workflows"][0]["revision"] == 2
+    claude_turn(claude, claude_model, work, "请说明如何修复输入验证。")
+    assert claude_model.workflow_packet is None
     claude_turn(claude, claude_model, work, "请解释 README 的结构。")
     assert claude_model.workflow_packet is None
     return {"codex": codex.run("--version").strip(), "claude": claude.run(["--version"], claude.root).strip(),
             "model": "loopback_fixture", "ordinary_request_learning": True, "verified_multistep_candidate": True,
             "codex_to_claude": True, "claude_native_skill_invoked": True, "explicit_correction_revision": 2,
             "claude_to_codex": True, "corrected_inspection_reused": True, "distinct_tasks_completed": 3, "unrelated_prompt_silent": True,
-            "actual_project_test_runs": 3, "source_provenance_distinguished": True}
+            "actual_project_test_runs": 3, "source_provenance_distinguished": True,
+            "chinese_and_english_aliases_recalled_in_native_hooks": True, "informational_prompt_silent": True}
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ Python 3.11 or newer, a supported local Codex or Claude Code CLI, and an actual 
 From the repository:
 
 ```bash
-python3 -m once build-daily-bundle ./dist/once-daily-0.6.0 \
+python3 -m once build-daily-bundle ./dist/once-daily-0.7.0 \
   --shared-data-dir "$HOME/.local/share/once/data"
 ```
 
@@ -24,7 +24,7 @@ mkdir -p -m 700 "$HOME/.local/share/once/data"
 ### Codex
 
 ```bash
-codex plugin marketplace add "$(pwd)/dist/once-daily-0.6.0/codex"
+codex plugin marketplace add "$(pwd)/dist/once-daily-0.7.0/codex"
 codex plugin add once@once-local
 ```
 
@@ -33,7 +33,7 @@ Review the bundled hooks through the host's hook review flow and start a new ses
 ### Claude Code
 
 ```bash
-claude plugin marketplace add "$(pwd)/dist/once-daily-0.6.0/claude"
+claude plugin marketplace add "$(pwd)/dist/once-daily-0.7.0/claude"
 claude plugin install once@once-local --scope user
 ```
 

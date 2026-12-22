@@ -61,6 +61,7 @@ def _parser() -> argparse.ArgumentParser:
             workflow.add_argument("--request-id", required=True)
         elif name == "workflow-recall":
             workflow.add_argument("query")
+            workflow.add_argument("--semantic", action="store_true", help="启用内置中英文概念词表")
         elif name in ("workflow-pause", "workflow-resume"):
             workflow.add_argument("workflow_id")
             workflow.add_argument("--expected-revision", required=True, type=int)
@@ -303,7 +304,7 @@ def _run(args) -> dict | list:
     if args.command.startswith("workflow-") or args.command == "workflows":
         service = WorkflowService(store)
         if args.command == "workflow-recall":
-            return service.recall(workspace=args.workspace, query=args.query)
+            return service.recall(workspace=args.workspace, query=args.query, semantic=args.semantic)
         if args.command == "workflows":
             return service.list(workspace=args.workspace)
         if args.command == "workflow-evidence":

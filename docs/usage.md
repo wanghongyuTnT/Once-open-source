@@ -88,7 +88,7 @@ Run `python3 -B tools/probe_procedures.py` to exercise native two-host recall wi
 
 After enabling project-root daily evidence mode, use everyday requests such as “Fix validation handling” or “修复参数校验”. For eligible requests the hook provides `Once workflow context` and the installed `once-workflows` Skill can summarize the completed work from live observations. The agent should do this only when a successful supported check and reusable development steps are present.
 
-The workflow stores a small set of topics, preconditions, ordered inspect/edit/verify actions and optional existing project-relative file anchors. Inspection and edit classifications are host summaries. Verification steps retain the actual recorded command and outcome. Successful task memories can be recalled in a later relevant Chinese or English coding request. The current implementation matches an eligible development intent and at least one stored topic word.
+The workflow stores a small set of topics, preconditions, ordered inspect/edit/verify actions and optional existing project-relative file anchors. Inspection and edit classifications are host summaries. Verification steps retain the actual recorded command and outcome. Successful task memories can be recalled in a later relevant Chinese or English coding request. Natural-language recall combines the development intent with topics and ranks the applicable workflows.
 
 | Command | Purpose |
 |---|---|
@@ -108,3 +108,13 @@ python3 -B tools/probe_workflows.py
 ```
 
 The probe runs three distinct coding tasks, recalls the initial workflow from Codex in Claude Code, then uses the corrected workflow in Codex. Model replies are local fixtures.
+
+## Workflow recall options
+
+```bash
+python3 -m once --data-dir "$HOME/.local/share/once/data" workflow-recall "Fix input checking" --workspace "$PWD" --semantic
+```
+
+Natural queries rank direct topic coverage first, then the longest matching direct phrase and optional concept coverage. The most recent applicable workflow wins a tie. The CLI returns up to three records and also accepts an exact workflow ID. To enable the built-in concept dictionary in native hooks, launch your host with `ONCE_LOCAL_SEMANTIC_RECALL=1`. The dictionary covers a limited set of bilingual engineering concepts and runs locally. Explicit corrections use direct topic matches.
+
+Native workflow and check suggestions share a 2,048 UTF-8 byte budget. When a workflow is too large for its 1,536-byte share, the host receives a workflow ID and revision for on-demand lookup. CLI results include full evidence references. Existing project authorization and evidence requirements apply to each lookup.

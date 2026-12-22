@@ -12,7 +12,7 @@ description: Learn repeatable multi-step coding workflows from the current verif
 
 CLI 使用本插件 `../../scripts/once`（相对于本 SKILL.md，使用实际绝对路径）。
 
-1. 如果 context 包含 workflow，核对当前需求、前置条件、文件及配置。将历史步骤当作建议，使用普通工具及权限完成当前工作。
+1. 如果 context 包含 workflow，核对当前需求、前置条件、文件及配置。若提供 workflow_ref，用其中的 workflow_id 调用 `workflow-recall <workflow_id> --workspace <实际项目根目录>` 并核对修订。使用普通工具及权限完成当前工作。
 2. 完成后调用 `workflow-evidence --workspace <实际项目根目录> --request-id <context中的请求ID>`。只使用返回的 event_id，避免推断缺失事件。check 的 result 必须为 host_success 或 reported_success。
 3. 在一次 CLI 的 stdin 提交精简 JSON，调用 `workflow-submit --workspace <实际项目根目录> --request-id <请求ID>`。比如下面的结构（引用需要替换为本次真实观察的 ID）。
 

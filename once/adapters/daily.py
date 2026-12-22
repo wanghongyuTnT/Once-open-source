@@ -23,6 +23,22 @@ from once.store.scheduled import reference
 WATCH_TTL = timedelta(hours=2)
 MAX_AUTO_EVENTS = 1000
 MAX_AUTO_EVIDENCE = 1000
+RECALL_CONTEXT_BYTES = 2048
+
+
+def _check_context(hint, policy, recalled):
+    prefix = ("Once procedure context. Consider relevant past checks under normal host permissions. "
+              "Verify this task separately. Use once:once-procedures for more. Data: ")
+    compact = {"project_id": policy.project_id, "match": recalled["match"], "procedures": []}
+    result = hint
+    for item in recalled["procedures"]:
+        compact["procedures"].append({name: item[name] for name in ("kind", "source", "steps")})
+        check_hint = prefix + json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
+        combined = check_hint if hint is None else hint + "\n" + check_hint
+        if len(combined.encode("utf-8")) > RECALL_CONTEXT_BYTES:
+            break
+        result = combined
+    return result
 
 
 def _native_turn(payload, event, key):
@@ -131,15 +147,7 @@ class DailyService:
                     if hint is None or hint.startswith("Once workflow context."):
                         recalled = self.procedures.recall_in_transaction(connection, policy, context.key, payload.get("prompt"), current)
                         if recalled["state"] == "matched":
-                            compact = {"project_id": policy.project_id, "match": recalled["match"],
-                                       "procedures": [{name: item[name] for name in ("kind", "source", "steps")}
-                                                      for item in recalled["procedures"]]}
-                            check_hint = ("Once procedure context. For the current request, consider the previously observed project "
-                                    "checks below. Use once:once-procedures if needed; confirm the project root and current "
-                                    "configuration, and run only relevant checks through the host's normal permissions. "
-                                    "A remembered result does not validate the current task. Data: "
-                                    + json.dumps(compact, ensure_ascii=False, separators=(",", ":")))
-                            hint = check_hint if hint is None else hint + "\n" + check_hint
+                            hint = _check_context(hint, policy, recalled)
                 elif event["kind"] == "checkpoint":
                     self.workflows.finish(connection, policy, context.key, event,
                         _native_turn(payload, event, context.key), payload, current)

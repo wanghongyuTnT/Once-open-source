@@ -2,12 +2,14 @@
 
 from datetime import timedelta
 import json
+import os
 from pathlib import Path
 import re
 import unicodedata
 
 from once.domain.events import valid_reference
 from once.procedures.commands import BY_CODE
+from once.procedures.matching import normalize, topic_rank
 from once.procedures.service import _fingerprint
 from once.store.database import StoreUnavailable
 from once.store.events import workspace_policy
@@ -21,6 +23,7 @@ MEMORY_TTL = timedelta(days=30)
 MAX_TURNS = 16
 MAX_OBSERVATIONS = 128
 MAX_WORKFLOWS = 64
+WORKFLOW_CONTEXT_BYTES = 1536
 SUCCESS = ("host_success", "reported_success")
 ACTIONS = {"inspect": ("shell", "read"), "edit": ("shell", "patch"),
            "verify": ("shell",)}
@@ -33,7 +36,14 @@ _INTENTS = (
     ("feature", r"\b(?:add|implement|create|extend|support)\b|新增|实现|添加|扩展|支持"),
     ("change", r"\b(?:update|modify|change|migrate|upgrade)\b|修改|更新|迁移|升级"),
 )
-_NEGATIVE = re.compile(r"\b(?:do not|don't|don’t|never|skip|without)\b|不要|禁止|别执行|不用|无需")
+_NEGATIVE = re.compile(
+    r"\b(?:do not|don't|don’t|never|skip|without|another project|another repo(?:sitory)?)\b"
+    r"|不要|禁止|别(?:执行|修复|改|重构|新增)|不用|无需|其他(?:项目|仓库)|另一个(?:项目|仓库)"
+)
+_INFORMATIONAL = re.compile(
+    r"^(?:(?:please|could you|can you)\s+)*(?:explain|describe|show me how|tell me how|how (?:do|can|to)|what (?:is|would))\b"
+    r"|^(?:请|帮我|请帮我)?(?:解释|说明|讲解|介绍|如何|怎么|为什么)"
+)
 _CORRECTION = re.compile(r"\b(?:correct|revise|update) (?:the )?(?:remembered|saved) workflow\b|纠正(?:已记住的?|已有|保存的?)?(?:经验|流程)|修正(?:经验|流程)")
 _TOPIC = re.compile(r"[a-z][a-z0-9-]{1,23}|[\u3400-\u9fff]{2,12}")
 _GENERIC = {"fix", "code", "task", "project", "test", "tests", "feature", "change", "update", "source",
@@ -49,16 +59,30 @@ def classify(query):
     if _NEGATIVE.search(normalized):
         return None, False, ""
     correction = bool(_CORRECTION.search(normalized))
+    if not correction and _INFORMATIONAL.search(normalized.strip()):
+        return None, False, ""
     for intent, pattern in _INTENTS:
         if re.search(pattern, normalized):
             return intent, correction, normalized
     return None, correction, normalized
 
 
-def _topic_matches(topic, query):
-    if topic.isascii():
-        return re.search(r"(?<![a-z0-9])" + re.escape(topic) + r"(?![a-z0-9])", query) is not None
-    return topic in query
+def _workflow_hint(packet, matches):
+    prefix = ("Once workflow context. Continue the task. Review any advisory workflow and use normal host permissions. "
+              "After a reusable task and a successful check, use once:once-workflows with this request ID. Data: ")
+    packet["workflows"] = []
+    if matches:
+        item = matches[0]
+        compact = {name: item[name] for name in ("workflow_id", "revision", "topics", "preconditions")}
+        compact["steps"] = [{name: value for name, value in step.items() if name != "event_id"} for step in item["steps"]]
+        packet["workflows"].append(compact)
+    hint = prefix + json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
+    if len(hint.encode("utf-8")) <= WORKFLOW_CONTEXT_BYTES:
+        return hint
+    # Keep the proposal whole in the CLI when the native context cannot fit it.
+    packet["workflows"] = []
+    packet["workflow_ref"] = {name: matches[0][name] for name in ("workflow_id", "revision")}
+    return prefix + json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
 
 
 def _safe_anchor(scope, anchor):
@@ -144,16 +168,9 @@ class WorkflowService:
         connection.execute("""INSERT INTO workflow_turns VALUES (?,?,?,?,?,?,?,?,NULL,NULL)""",
                            (project, event["event_id"], session, turn_ref, policy.consent_version, intent,
                             int(correction), timestamp(now)))
-        matches = self.recall_in_transaction(connection, policy, key, normalized, now)["workflows"]
-        packet = {"request_id": event["event_id"], "intent": intent, "correction": correction,
-                  "workflows": matches[:1]}
-        return ("Once workflow context. Continue the normal user task. If this is a repeatable development task "
-                "with an observed successful check, use once:once-workflows near completion to summarize the "
-                "observed steps and conditions. Use the request ID below, query workflow-evidence, and submit only "
-                "a compact candidate grounded in those returned observations. If a relevant advisory workflow is "
-                "included, review its applicability; execute only under normal host permissions. An explicit "
-                "correction can replace a matching workflow after a new successful check. Data: "
-                + json.dumps(packet, ensure_ascii=False, separators=(",", ":")))
+        semantic = os.environ.get("ONCE_LOCAL_SEMANTIC_RECALL") == "1"
+        matches = self.recall_in_transaction(connection, policy, key, normalized, now, semantic=semantic)["workflows"]
+        return _workflow_hint({"request_id": event["event_id"], "intent": intent, "correction": correction}, matches)
 
     def observe(self, connection, policy, key, event, turn_ref, payload, workspace, now):
         watch = _turn(connection, policy.project_id, event["session_ref"])
@@ -383,29 +400,46 @@ class WorkflowService:
             connection.execute("DELETE FROM workflow_turns WHERE project_id = ? AND request_id = ?",
                                (project, watch["request_id"]))
 
-    def recall_in_transaction(self, connection, policy, key, query, now):
+    def recall_in_transaction(self, connection, policy, key, query, now, *, semantic=False):
+        identifier = query.strip() if isinstance(query, str) and len(query) <= 2048 else None
+        exact = valid_reference(identifier)
         intent, correction, normalized = classify(query)
-        if intent is None:
+        if not exact and intent is None:
             return {"state": "no_match", "workflows": []}
+        normalized = normalize(normalized)
         candidates = []
-        for row in connection.execute("SELECT * FROM workflows WHERE project_id = ? AND state = 'ready' ORDER BY last_seen DESC, workflow_id",
-                                      (policy.project_id,)):
+        for row in connection.execute("""SELECT * FROM workflows WHERE project_id = ? AND state = 'ready'
+                AND last_seen >= ? ORDER BY last_seen DESC, workflow_id""",
+                                      (policy.project_id, timestamp(now - MEMORY_TTL))):
             item = _view(row)
-            if ((item["intent"] == intent or correction) and any(_topic_matches(topic, normalized) for topic in item["topics"])):
-                candidates.append((row, item))
+            if exact:
+                rank = (1, 0, 0) if item["workflow_id"] == identifier else (0, 0, 0)
+            elif item["intent"] == intent or correction:
+                rank = topic_rank(item["topics"], normalized, semantic=semantic and not correction)
+            else:
+                continue
+            if any(rank):
+                candidates.append((rank, row, item))
         if not candidates:
             return {"state": "no_match", "workflows": []}
         fingerprint = _fingerprint(policy, key)
-        matches = [item for row, item in candidates if _available(connection, policy, row, fingerprint, now)]
-        return {"state": "matched" if matches else "no_match", "workflows": matches[:3]}
+        candidates.sort(key=lambda candidate: candidate[0], reverse=True)
+        matches = []
+        for _, row, item in candidates:
+            if _available(connection, policy, row, fingerprint, now):
+                matches.append(item)
+                if len(matches) == 3:
+                    break
+        return {"state": "matched" if matches else "no_match", "workflows": matches}
 
-    def recall(self, *, workspace, query, now=None):
+    def recall(self, *, workspace, query, now=None, semantic=False):
         try:
             with self.store.database.transaction() as connection:
                 policy = _eligible_policy(connection, workspace)
                 if policy is None:
                     return {"error": "not_authorized"}
-                return self.recall_in_transaction(connection, policy, self.store.keys.read(policy.key_ref), query, utc_time(now))
+                return self.recall_in_transaction(connection, policy, self.store.keys.read(policy.key_ref), query,
+                                                  utc_time(now), semantic=semantic)
         except (StoreUnavailable, OSError, ValueError):
             return {"error": "unavailable"}
 

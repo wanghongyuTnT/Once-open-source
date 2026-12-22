@@ -28,6 +28,7 @@ from once.domain.events import HOSTS
 from once.bridge.execution import ExecutionService
 from once.bridge.reuse import ReuseService
 from once.evaluation.pilot import PilotExperiment, load_json
+from once.evaluation.workflow_pilot import report as workflow_pilot_report
 from once.scheduler.service import SchedulerService
 from once.procedures.service import ProcedureService
 from once.procedures.workflows import WorkflowService
@@ -195,6 +196,9 @@ def _parser() -> argparse.ArgumentParser:
         package.add_argument("--shared-data-dir", required=name == "build-daily-bundle")
         if name.endswith("marketplace") or name == "build-daily-bundle":
             package.add_argument("--name", default="once-local")
+    workflow_pilot = commands.add_parser("workflow-pilot-report")
+    workflow_pilot.add_argument("--suite", required=True)
+    workflow_pilot.add_argument("--receipts", required=True)
     for name in ("pilot-prepare", "pilot-record", "pilot-report"):
         pilot = commands.add_parser(name)
         pilot.add_argument("--suite", required=True)
@@ -272,6 +276,8 @@ def _run_schedule(store, args):
 
 
 def _run(args) -> dict | list:
+    if args.command == "workflow-pilot-report":
+        return workflow_pilot_report(load_json(args.suite), load_json(args.receipts))
     if args.command in ("install", "update", "doctor", "uninstall"):
         host = NativePlugin(args.host, args.name)
         if args.command == "uninstall":

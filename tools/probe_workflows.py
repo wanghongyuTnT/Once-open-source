@@ -1,15 +1,18 @@
 """Native multi-step learning, reuse and correction in disposable host sessions."""
 
+import argparse
 import json
 from pathlib import Path
 import shlex
 import sys
 import tempfile
+from time import perf_counter
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from once.procedures.workflows import WorkflowService
+from once.evaluation.workflow_pilot import report
 from once.store import EventStore
 from tools.probe_daily import (DailyClaudeFixture, DailyCodexFixture, claude_turn, codex_turn,
                                command, install_hosts, server, strings)
@@ -131,7 +134,7 @@ def edit_script(anchor, field, expression, value, expected):
 
 def task(model, *, field, expression, value, expected, learn, use_memory=False, correction=False, skill=False):
     current = model.workflow_packet
-    assert current and current["intent"] == "bugfix"
+    assert not (learn or use_memory or correction) or (current and current["intent"] == "bugfix")
     anchor, check = "validation.py", CHECK
     inspection_paths = [anchor]
     if use_memory:
@@ -140,7 +143,7 @@ def task(model, *, field, expression, value, expected, learn, use_memory=False, 
         check = remembered["steps"][-1]["argv"]
         inspection_paths = [step["anchor"] for step in remembered["steps"] if step["action"] == "inspect" and "anchor" in step]
     else:
-        assert not current["workflows"]
+        assert current is None or not current["workflows"]
     if correction and "tests/test_validation.py" not in inspection_paths:
         inspection_paths.append("tests/test_validation.py")
     commands = [(python_command(f"from pathlib import Path; print(Path({path!r}).read_text())"), "def ")
@@ -161,7 +164,7 @@ def task(model, *, field, expression, value, expected, learn, use_memory=False, 
     return commands
 
 
-def run(root, codex_model, claude_model):
+def trained_workspace(root, codex_model, claude_model):
     data, work = root / "data", root / "workspace"
     data.mkdir(mode=0o700)
     work.mkdir()
@@ -190,7 +193,11 @@ def run(root, codex_model, claude_model):
     assert initial["revision"] == 1 and initial["source_host"] == "codex"
     assert initial["steps"][-1]["result"] == "reported_success"
     assert len(initial["steps"]) == 3 and "return value.strip()" in (work / "validation.py").read_text()
+    return codex, claude, work, service, initial
 
+
+def run(root, codex_model, claude_model):
+    codex, claude, work, service, initial = trained_workspace(root, codex_model, claude_model)
     claude_turn(claude, claude_model, work,
                 "Correct the remembered workflow for validation: fix region case and inspect existing tests before editing.",
                 factory=lambda _: task(claude_model, field="normalize_region", expression="value.lower()", value="EU",
@@ -230,7 +237,62 @@ def run(root, codex_model, claude_model):
             "chinese_and_english_aliases_recalled_in_native_hooks": True, "informational_prompt_silent": True}
 
 
+def paired_pilot(root, codex_model, claude_model):
+    codex, claude, work, service, trained = trained_workspace(root, codex_model, claude_model)
+    source = work / "validation.py"
+    original = source.read_bytes()
+    expected = original.replace(b"def normalize_label(value):\n    return value\n",
+                                b"def normalize_label(value):\n    return value.upper()\n")
+    assert original != expected
+    project = service.store.project_status(work)["project_id"]
+    suite = {"schema_version": 1, "source": "synthetic", "authorization_ref": None,
+             "cases": [{"id": "label-normalization", "expected": "match"},
+                       {"id": "explanation-only", "expected": "silent"}]}
+    receipts = []
+    hosts = (
+        ("codex", codex.run("--version").strip().split()[-1], codex_model,
+         lambda **kwargs: codex_turn(codex, codex_model, **kwargs)),
+        ("claude-code", claude.run(["--version"], claude.root).strip().split()[0], claude_model,
+         lambda **kwargs: claude_turn(claude, claude_model, work, **kwargs)),
+    )
+    for index, (host, version, model, run_turn) in enumerate(hosts):
+        order = ("baseline", "once") if index == 0 else ("once", "baseline")
+        for case in suite["cases"]:
+            positive = case["expected"] == "match"
+            for arm in order:
+                active = arm == "once"
+                source.write_bytes(original)
+                if active:
+                    service.store.authorize_project(project, work, mode="evidence", daily=True)
+                else:
+                    service.store.disable_daily(project, work)
+                factory = None
+                if positive:
+                    factory = lambda _: task(model, field="normalize_label", expression="value.upper()", value="ok",
+                                             expected="OK", learn=False, use_memory=active)
+                start = perf_counter()
+                run_turn(prompt="修复输入验证中的标签转换问题。" if positive else "请说明如何修复输入验证。",
+                         factory=factory)
+                elapsed = perf_counter() - start
+                packet = model.workflow_packet or {}
+                workflows = packet.get("workflows", [])
+                suggestion = "none"
+                if workflows or "workflow_ref" in packet:
+                    selected = workflows[0] if workflows else packet["workflow_ref"]
+                    suggestion = "relevant" if positive and selected["workflow_id"] == trained["workflow_id"] else "irrelevant"
+                receipts.append({"case_id": case["id"], "arm": arm,
+                                 "controls": {"host": host, "host_version": version,
+                                              "model": "loopback-fixture", "permissions": "isolated"},
+                                 "suggestion": suggestion, "task_passed": source.read_bytes() == (expected if positive else original),
+                                 "wall_seconds": round(elapsed, 3), "human_minutes": None, "cost": None})
+    return {"suite": suite, "receipts": receipts, "report": report(suite, receipts)}
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--paired-pilot", action="store_true", help="Run an isolated paired synthetic pilot")
+    arguments = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="once-workflow-probe-") as temporary:
         with server(WorkflowCodexFixture) as codex_model, server(WorkflowClaudeFixture) as claude_model:
-            print(json.dumps(run(Path(temporary).resolve(), codex_model, claude_model), indent=2))
+            runner = paired_pilot if arguments.paired_pilot else run
+            print(json.dumps(runner(Path(temporary).resolve(), codex_model, claude_model), indent=2))

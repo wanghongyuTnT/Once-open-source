@@ -14,7 +14,7 @@ Once 是一款面向日常编码 Agent 的本地插件。它在已授权的项�
 - Host-assisted multi-step development workflow learning, recall, and explicit correction.
 - Local task scheduling, build diagnosis and bug reproduction assistance.
 
-当前 0.10.0 是实验性版本，自动学习及受控写入的端到端示例覆盖项目根目录 `flags.json` 中单键布尔实验新增。日常工程检查经验支持固定命令目录及相关中英文请求的自动召回。通用多步经验支持修复、实现、重构及代码变更等开发意图，使用宿主归纳与实际成功检查形成项目内建议。
+当前 0.11.0 是实验性版本，自动学习及受控写入的端到端示例覆盖项目根目录 `flags.json` 中单键布尔实验新增。日常工程检查经验支持固定命令目录及相关中英文请求的自动召回。通用多步经验支持修复、实现、重构及代码变更等开发意图，使用宿主归纳与实际成功检查形成项目内建议。
 
 ## Quick start
 
@@ -71,6 +71,10 @@ The native `once-workflows` Skill can plan a matched workflow for the current re
 ### Review and share workflow experience
 
 Inspect project-local check feedback and export a workflow’s structure as a draft for another project. Imported drafts are available for review and require fresh local evidence before they can become recallable workflows. See [feedback and portable drafts](docs/usage.md#workflow-feedback-and-portable-drafts).
+
+### Run a paired workflow pilot
+
+Run `python3 -B tools/probe_workflows.py --paired-pilot` to observe recall, independent workspace checks, and elapsed CLI time on isolated synthetic tasks. Use `workflow-pilot-report` to summarize your own explicitly authorized receipts. See [paired workflow pilot](docs/usage.md#paired-workflow-pilot).
 
 ## Try the project
 

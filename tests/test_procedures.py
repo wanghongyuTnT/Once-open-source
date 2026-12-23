@@ -6,9 +6,27 @@ import unittest
 
 from once.adapters.claude.hook import observe as claude_observe
 from once.adapters.codex.hook import observe as codex_observe
+from once.procedures.commands import recognize, recognize_scoped
 from once.procedures.service import ProcedureService
 from once.store import EventStore
 from once.store.maintenance import MaintenanceService
+
+
+class CheckCommandTest(unittest.TestCase):
+    def test_only_literal_python_bytecode_options_share_the_check_identity(self):
+        expected = recognize("python3 -m unittest discover -s tests -q")
+        self.assertEqual(recognize("python3 -B -m unittest discover -s tests -q"), expected)
+        self.assertEqual(recognize_scoped("cd module && PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -q"),
+                         (expected, "module"))
+        for command in (
+            "PYTHONPATH=/outside python3 -m unittest discover -s tests -q",
+            "PYTHONDONTWRITEBYTECODE=1 npm test",
+            "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -q && printf hi",
+            "'PYTHONDONTWRITEBYTECODE=1' python3 -m unittest discover -s tests -q",
+            "python3 -B -c 'print(1)'",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(recognize(command))
 
 
 class ProcedureTest(unittest.TestCase):

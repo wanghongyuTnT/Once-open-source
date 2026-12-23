@@ -39,6 +39,9 @@ def _catalog():
 COMMANDS = _catalog()
 BY_CODE = {code: (argv, kind, source) for argv, (code, kind, source) in COMMANDS.items()}
 KINDS = ("test", "lint", "typecheck", "build")
+_PYTHON_CHECK = re.compile(
+    r"(?:PYTHONDONTWRITEBYTECODE=1[ \t]+)?(python3?)[ \t]+(?:-B[ \t]+)?(-m[ \t]+.*)"
+)
 
 
 def recognize(command):
@@ -48,7 +51,15 @@ def recognize(command):
         argv = tuple(shlex.split(command))
     except ValueError:
         return None
-    return COMMANDS.get(argv)
+    direct = COMMANDS.get(argv)
+    if direct is not None:
+        return direct
+    # Bytecode suppression changes cache writes without changing the check.
+    # Match the literal shell prefix before parsing the remaining arguments.
+    wrapped = _PYTHON_CHECK.fullmatch(command.strip())
+    if wrapped is None:
+        return None
+    return COMMANDS.get((wrapped[1], *shlex.split(wrapped[2])))
 
 
 def recognize_scoped(command):

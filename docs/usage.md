@@ -220,3 +220,5 @@ Codex tool events with session, turn, and tool-use IDs keep a single local event
 Codex can receive one reminder after an observed edit and a verified supported check during a learning turn. The native Skill can summarize reusable steps from those observations before the regular reply. Explicit corrections use the current workflow ID and revision with fresh evidence. If a later supported check also passes, it can coexist with the checks required for a reuse receipt. A later failure or workspace change still prevents a passed receipt.
 
 Live-model smoke tests used disposable synthetic projects. Independent task results and Once reuse receipts are measured separately.
+
+Supported Python module checks accept `-B` or the literal `PYTHONDONTWRITEBYTECODE=1` prefix and keep the same verification identity. Other shell prefixes and arbitrary commands stay outside the check catalog.

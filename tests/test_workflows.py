@@ -385,6 +385,20 @@ class WorkflowTest(unittest.TestCase):
         self.hook("Stop", **opts)
         self.assertEqual(len(self.service.feedback(workspace=self.work)["feedback"]), 1)
 
+    def test_reuse_recognizes_python_checks_with_bytecode_disabled(self):
+        self.learn_topics("training", ["validation"])
+        opts = {"session": "bytecode-disabled"}
+        request = self.hook("UserPromptSubmit", prompt="Fix validation", **opts)["event_id"]
+        call = {"workspace": self.work, "request_id": request}
+        plan = self.service.reuse(**call, action="plan")
+        approval = {"ticket": plan["ticket"], "approved": True, "preconditions": plan["workflow"]["preconditions"]}
+        self.assertEqual(self.service.reuse(**call, action="confirm", body=approval)["state"], "confirmed")
+        self.hook("PostToolUse", command="PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -q",
+                  response="Ran 2 tests in 0.001s\nOK", **opts)
+        self.hook("Stop", **opts)
+        feedback, = self.service.feedback(workspace=self.work)["feedback"]
+        self.assertEqual(feedback["outcome"], "passed")
+
     def test_stop_discards_early_verification_when_workspace_changes(self):
         self.learn_topics("training", ["validation"])
         request = self.hook("UserPromptSubmit", session="drift", prompt="Fix validation")["event_id"]

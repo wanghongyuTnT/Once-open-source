@@ -83,12 +83,20 @@ def _workflow_hint(packet, matches):
         compact["steps"] = [{name: value for name, value in step.items() if name not in ("event_id", "check_fingerprint")}
                             for step in item["steps"]]
         packet["workflows"].append(compact)
+    if "reuse_ticket" in packet:
+        prepared_prefix = ("Once workflow context. Use once:once-workflows. A plan is ready. After checking scope, approval "
+                           "and each precondition, use workflow-reuse confirm with reuse_ticket before editing. Data: ")
+        hint = prepared_prefix + json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
+        if len(hint.encode("utf-8")) <= WORKFLOW_CONTEXT_BYTES:
+            return hint
+        del packet["reuse_ticket"]
     hint = prefix + json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
     if len(hint.encode("utf-8")) <= WORKFLOW_CONTEXT_BYTES:
         return hint
     # Keep the proposal whole in the CLI when the native context cannot fit it.
-    packet["workflows"] = []
-    packet["workflow_ref"] = {name: matches[0][name] for name in ("workflow_id", "revision")}
+    if matches:
+        packet["workflows"] = []
+        packet["workflow_ref"] = {name: matches[0][name] for name in ("workflow_id", "revision")}
     return prefix + json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -257,11 +265,18 @@ class WorkflowService:
         semantic = os.environ.get("ONCE_LOCAL_SEMANTIC_RECALL", "1") == "1"
         recall = self.recall_in_transaction(connection, policy, key, query, now, semantic=semantic)
         matches = recall["workflows"] if recall["state"] == "matched" else []
+        packet = {"request_id": event["event_id"], "intent": intent, "correction": correction}
         if matches and not correction:
             choice = matches[0]
             connection.execute("INSERT INTO workflow_reuse VALUES (?,?,?,?,NULL)",
                                (project, event["event_id"], choice["workflow_id"], choice["revision"]))
-        return _workflow_hint({"request_id": event["event_id"], "intent": intent, "correction": correction}, matches)
+            if self._complete_source(connection, policy, _turn(connection, project, session)):
+                selected = {"project_id": project, "request_id": event["event_id"], "plan_json": None,
+                            "workflow_id": choice["workflow_id"], "revision": choice["revision"]}
+                plan = reuse.act(connection, policy, key, selected, choice, "plan", None, ())
+                if plan.get("state") == "planned":
+                    packet["reuse_ticket"] = plan["ticket"]
+        return _workflow_hint(packet, matches)
 
     def observe(self, connection, policy, key, event, turn_ref, payload, workspace, now):
         watch = _turn(connection, policy.project_id, event["session_ref"])

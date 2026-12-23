@@ -75,10 +75,11 @@ def observe(stream, data_directory, directory, normalizer, *, check_payload_cwd=
             path = Path(claimed)
             if not path.is_absolute():
                 return {"error": "scope_mismatch"}
-            narrowed = store.find_context(path)
+            if path != Path(directory):
+                narrowed = store.find_context(path)
+                if narrowed is None or narrowed.policy != context.policy:
+                    return {"error": "scope_mismatch"}
         except (TypeError, ValueError, OSError, StoreUnavailable):
-            return {"error": "scope_mismatch"}
-        if narrowed is None or narrowed.policy != context.policy:
             return {"error": "scope_mismatch"}
     delivery = None if check_payload_cwd else _codex_delivery(payload, context.key)
     result = capture(queue, payload, context, normalizer, delivery_id=delivery)

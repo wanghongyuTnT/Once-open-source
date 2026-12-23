@@ -54,10 +54,9 @@ def tool_workdir(connection, policy, workspace, tool_input):
         if cd is not None:
             change = Path(cd)
             path = change if change.is_absolute() else path / change
-            if path.resolve(strict=True) != path:
+            if (path.resolve(strict=True) != path or not path.is_relative_to(root)
+                    or workspace_policy(connection, path) != policy):
                 return None
-        if not path.is_relative_to(root) or not path.is_dir() or workspace_policy(connection, path) != policy:
-            return None
         relative = path.relative_to(root).as_posix()
         if relative != "." and (len(relative) > 160 or _WORKDIR_SENSITIVE.search(relative)
                 or any(not _WORKDIR_SEGMENT.fullmatch(part) or part in ("node_modules", "vendor", "dist")

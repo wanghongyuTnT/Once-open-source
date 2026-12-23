@@ -82,6 +82,20 @@ class EventStoreTest(unittest.TestCase):
         nested.mkdir()
         self.assertEqual(self.store.capture_context("demo", nested).policy, policy)
 
+    def test_find_context_resolves_the_nearest_scope_without_prefix_matches(self):
+        self.authorize()
+        sibling = self.workspace.parent / "project-other"
+        sibling.mkdir()
+        self.assertIsNone(self.store.find_context(sibling))
+        child = self.workspace / "module_with%chars"
+        child.mkdir()
+        nested = child / "src"
+        nested.mkdir()
+        self.authorize("child", child)
+        self.assertEqual(self.store.find_context(nested).policy.project_id, "child")
+        self.store.revoke_project("child")
+        self.assertIsNone(self.store.find_context(nested))
+
     def test_scope_cannot_be_rebound_or_shared(self):
         self.authorize()
         with self.assertRaisesRegex(ValueError, "scope_conflict"):

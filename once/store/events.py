@@ -17,8 +17,10 @@ def utc_now() -> str:
 
 def read_policy(connection, project_id: str) -> ProjectPolicy | None:
     row = connection.execute("SELECT * FROM projects WHERE project_id = ?", (project_id,)).fetchone()
-    if row is None:
-        return None
+    return _project_policy(row) if row is not None else None
+
+
+def _project_policy(row) -> ProjectPolicy:
     return ProjectPolicy(row["project_id"], row["scope"], row["mode"], row["consent_version"],
                          row["key_ref"], bool(row["paused"]))
 
@@ -27,13 +29,19 @@ def workspace_policy(connection, directory) -> ProjectPolicy | None:
     """最具体的已登记项目拥有目录，撤回授权后也不会回落到父项目。"""
     try:
         workspace = Path(directory).resolve(strict=True)
+        if not workspace.is_dir():
+            return None
     except (OSError, RuntimeError, TypeError, ValueError):
         return None
-    for row in connection.execute("SELECT project_id FROM projects ORDER BY length(scope) DESC"):
-        policy = read_policy(connection, row["project_id"])
-        if policy.contains(workspace):
-            return policy
-    return None
+    # Stored scopes are canonical. Match only the resolved directory and its
+    # ancestors, using the unique scope index instead of scanning every project.
+    scopes = (str(workspace), *map(str, workspace.parents))
+    placeholders = ",".join("?" for _ in scopes)
+    row = connection.execute(
+        f"SELECT * FROM projects WHERE scope IN ({placeholders}) ORDER BY length(scope) DESC LIMIT 1",
+        scopes,
+    ).fetchone()
+    return _project_policy(row) if row is not None else None
 
 
 def collection_allowed(connection, project_id: str, consent_version: int) -> bool:

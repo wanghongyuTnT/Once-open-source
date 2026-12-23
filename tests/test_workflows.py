@@ -296,6 +296,41 @@ class WorkflowTest(unittest.TestCase):
         self.hook("Stop", **opts)
         self.assertEqual(self.service.feedback(workspace=self.work)["feedback"], feedback)
 
+    def test_prompt_prepares_reuse_with_one_explicit_confirmation(self):
+        self.learn_topics("training", ["validation"])
+        opts = {"session": "prompt-plan"}
+        request = self.hook("UserPromptSubmit", prompt="Fix validation again", **opts)
+        packet = json.loads(request["hook_context"].split("Data: ", 1)[1])
+        call = {"workspace": self.work, "request_id": request["event_id"]}
+        payload = {"ticket": packet["reuse_ticket"], "preconditions": packet["workflows"][0]["preconditions"],
+                   "approved": False}
+        self.assertEqual(self.service.reuse(**call, action="confirm", body=payload)["error"], "approval_required")
+        self.assertEqual(self.service.reuse(**call, action="verify", body={"ticket": packet["reuse_ticket"]})["error"],
+                         "approval_required")
+        payload["approved"] = True
+        (self.work / "source.py").write_text("value = 2\n")
+        self.assertEqual(self.service.reuse(**call, action="confirm", body=payload)["error"], "workspace_changed")
+        (self.work / "source.py").write_text("value = 1\n")
+        self.assertEqual(self.service.reuse(**call, action="confirm", body=payload)["state"], "confirmed")
+        self.hook("PostToolUse", command="python3 -m unittest discover -s tests -q",
+                  response="Ran 2 tests in 0.001s\nOK", **opts)
+        self.hook("Stop", **opts)
+        receipt, = self.service.feedback(workspace=self.work)["feedback"]
+        self.assertEqual(receipt["outcome"], "passed")
+
+    def test_prompt_reuse_ticket_cannot_be_used_after_revoke_or_in_another_turn(self):
+        self.learn_topics("training", ["validation"])
+        first = self.hook("UserPromptSubmit", prompt="Fix validation", session="first")
+        second = self.hook("UserPromptSubmit", prompt="Fix validation", session="second")
+        packet = json.loads(first["hook_context"].split("Data: ", 1)[1])
+        payload = {"ticket": packet["reuse_ticket"], "preconditions": packet["workflows"][0]["preconditions"],
+                   "approved": True}
+        call = {"workspace": self.work, "request_id": second["event_id"]}
+        self.assertEqual(self.service.reuse(**call, action="confirm", body=payload)["error"], "invalid_ticket")
+        self.store.revoke_project("demo")
+        self.assertEqual(self.service.reuse(workspace=self.work, request_id=first["event_id"],
+                                            action="confirm", body=payload)["error"], "not_authorized")
+
     def test_portable_import_is_deduplicated_and_has_no_recall_authority(self):
         self.learn_topics("training", ["validation"])
         bundle = self.service.export_workflows(workspace=self.work)
@@ -595,6 +630,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertLessEqual(len(context.encode()), 480)
         packet = json.loads(context.split("Data: ", 1)[1])
         self.assertEqual(packet["workflows"], [])
+        self.assertNotIn("reuse_ticket", packet)
         reference = packet["workflow_ref"]
         item = self.recall(reference["workflow_id"])["workflows"][0]
         self.assertEqual(item["revision"], reference["revision"])

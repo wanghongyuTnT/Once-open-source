@@ -20,7 +20,7 @@ CLI 使用本插件 `../../scripts/once`（相对于本 SKILL.md，使用实际�
 
 ## 复用已召回的工作流
 
-当前回合有匹配且属于常规开发任务时，先调用 `workflow-reuse plan --request-id <请求ID> --workspace <项目根目录>`。检查实际项目内容和返回的全部前置条件。用户当前请求已明确授权对应改动时可沿用这份授权，否则应先确认范围。满足条件后，在首次编辑前调用 `workflow-reuse confirm`，通过 stdin 提交 `{"ticket":"<plan 返回值>","approved":true,"preconditions":["<已核对的条件>"]}`。每条命令都携带同一请求 ID 和项目根目录。
+当前回合有匹配且属于常规开发任务时，检查实际项目内容和匹配中的全部前置条件。用户当前请求已明确授权对应改动时可沿用这份授权，否则应先确认范围。上下文包含 `reuse_ticket` 和完整的 `workflows` 时，可直接使用这张预备计划票据。缺少票据、只有 `workflow_ref` 或工作区发生变化时，调用 `workflow-reuse plan --request-id <请求ID> --workspace <项目根目录>` 并重新核对范围。满足条件后，在首次编辑前调用 `workflow-reuse confirm`，通过 stdin 提交 `{"ticket":"<reuse_ticket 或 plan 返回值>","approved":true,"preconditions":["<已核对的条件>"]}`。每条命令都携带同一请求 ID 和项目根目录。
 
 使用宿主自己的编辑工具与权限。复用时仅编辑计划标明的文件，然后按顺序运行检查。检查步骤有 `cwd` 时，使用相对于项目根的该目录作为实际工具工作目录；缺省在项目根运行。不要将命令从其他目录的结果冒充本次检查。正常结束回合时，Once 会自动复核本轮已观察到的检查及文件状态并记录反馈。需要在结束前查看检查状态时，可调用 `workflow-reuse verify`，通过 stdin 提交 `{"ticket":"<plan 返回值>"}`。若用户中断、审批失败或工作区情况超出计划，停止按经验执行。`workflow-reuse cancel` 接收相同的 ticket 结构。已发生的编辑由宿主向用户说明，避免覆写用户的并行修改。`checks_verified` 只证明已记录的检查及范围内文件状态。恢复当前回合时，可通过 `workflow-reuse status` 和同一 ticket 查询状态。确认命令可重试，沿用原检查边界；预览通过后仍可取消。
 

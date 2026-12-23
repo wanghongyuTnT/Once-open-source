@@ -224,3 +224,7 @@ Live-model smoke tests used disposable synthetic projects. Independent task resu
 Supported Python module checks accept `-B` or the literal `PYTHONDONTWRITEBYTECODE=1` prefix and keep the same verification identity. Other shell prefixes and arbitrary commands stay outside the check catalog.
 
 With semantic matching enabled, a request can also match part of a compound topic when it names an exact saved edit file and has the same development intent. The shared word must occur outside the file path. Complete topic matches take priority and equally ranked candidates remain ambiguous.
+
+### Confirm a prepared plan
+
+When recall returns a complete, unambiguous workflow with a `reuse_ticket`, the host can confirm the prepared plan in one call after reviewing scope, user authorization and the listed preconditions. Submit the ticket, `approved: true`, and the checked preconditions to `workflow-reuse confirm` for the current request. The original `plan` command remains available for a reference-only result or changed files. Confirmation and the final verification still enforce the current project, revision and observed checks.

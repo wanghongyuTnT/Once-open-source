@@ -123,7 +123,7 @@ class DailyService:
                             turn_ref = _native_turn(payload, event, context.key)
                             self.procedures.observe_in_transaction(connection, policy, context.key, event, payload,
                                 turn_ref, workspace, current)
-                            self.workflows.observe(connection, policy, context.key, event, turn_ref, payload, workspace, current)
+                            return self.workflows.observe(connection, policy, context.key, event, turn_ref, payload, workspace, current)
                     return None
                 self.queue.drain_project_in_transaction(connection, project)
                 event = connection.execute("SELECT * FROM events WHERE project_id = ? AND event_id = ?",

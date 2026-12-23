@@ -89,10 +89,13 @@ def observe(stream, data_directory, directory, normalizer, *, check_payload_cwd=
         hint = DailyService(store).handle(context=context, payload=payload, event_id=result["event_id"], workspace=directory)
         if hint:
             result["hook_context"] = hint
+            if payload.get("hook_event_name") == "PostToolUse":
+                result["hook_event"] = "PostToolUse"
     return result
 
 
 def prompt_hook_output(result):
     if result and result.get("hook_context"):
-        return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": result["hook_context"]}}
+        return {"hookSpecificOutput": {"hookEventName": result.get("hook_event", "UserPromptSubmit"),
+                                       "additionalContext": result["hook_context"]}}
     return {}

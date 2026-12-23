@@ -15,6 +15,7 @@ from once.store import EventStore
 from once.store.evidence import utc_time
 from once.store.maintenance import MaintenanceService
 from once.store.health import project_health
+from once.store.queue import EventQueue
 
 
 class WorkflowTest(unittest.TestCase):
@@ -94,6 +95,42 @@ class WorkflowTest(unittest.TestCase):
         next_turn = self.hook("PostToolUse", turn="two", **check)
         self.assertNotEqual(next_turn["event_id"], observed["event_id"])
 
+    def test_codex_offers_learning_after_first_verified_check_following_an_edit(self):
+        request = self.hook("UserPromptSubmit", prompt="Fix validation")
+        command = "python3 -m unittest discover -s tests -q"
+        success = "Ran 2 tests in 0.001s\nOK"
+        baseline = self.hook("PostToolUse", command=command, response=success)
+        self.assertNotIn("hook_context", baseline)
+        self.hook("PostToolUse", tool="apply_patch")
+        failed = self.hook("PostToolUse", command=command, response="FAILED (failures=1)")
+        self.assertNotIn("hook_context", failed)
+        verified = self.hook("PostToolUse", command=command, response=success, tool_id="check")
+        self.assertEqual(verified["hook_event"], "PostToolUse")
+        self.assertIn(request["event_id"], verified["hook_context"])
+        self.assertIn("workflow-evidence", verified["hook_context"])
+        self.assertIn("workflow-submit", verified["hook_context"])
+        self.assertNotIn("hook_context", self.hook("PostToolUse", command=command, response=success, tool_id="check"))
+        self.assertNotIn("hook_context", self.hook("PostToolUse", command=command, response=success))
+        self.assertEqual(self.service.list(workspace=self.work)["workflows"], [])
+        self.hook("Stop")
+
+    def test_codex_learning_reminder_requires_complete_turn_and_skips_confirmed_reuse(self):
+        self.learn_topics("training", ["validation"])
+        request = self.hook("UserPromptSubmit", prompt="Fix validation", session="reuse")["event_id"]
+        plan = self.service.reuse(workspace=self.work, request_id=request, action="plan")
+        approval = {"ticket": plan["ticket"], "preconditions": ["existing_tests"], "approved": True}
+        self.assertEqual(self.service.reuse(workspace=self.work, request_id=request, action="confirm", body=approval)["state"], "confirmed")
+        command = "python3 -m unittest discover -s tests -q"
+        success = "Ran 2 tests in 0.001s\nOK"
+        self.hook("PostToolUse", tool="apply_patch", session="reuse")
+        self.assertNotIn("hook_context", self.hook("PostToolUse", command=command, response=success, session="reuse"))
+        self.hook("Stop", session="reuse")
+        self.hook("UserPromptSubmit", prompt="Fix validation", session="gap")
+        self.hook("PostToolUse", tool="apply_patch", session="gap")
+        policy = self.store.get_project("demo")
+        EventQueue(self.store).note_unattributed_loss("demo", key_ref=policy.key_ref)
+        self.assertNotIn("hook_context", self.hook("PostToolUse", command=command, response=success, session="gap"))
+
     def test_health_identifies_old_data_and_explicit_retention_removes_it(self):
         self.learn_topics("training", ["validation"])
         later = utc_time() + timedelta(days=31)
@@ -140,6 +177,8 @@ class WorkflowTest(unittest.TestCase):
             self.assertNotIn("Once memory context.", result["hook_context"], prompt)
             packet = json.loads(result["hook_context"].split("Data: ", 1)[1])
             self.assertEqual(packet["correction"], index < 2)
+            if index < 2:
+                self.assertIn("Submit the replacement with the existing ID and revision", result["hook_context"])
 
     def test_inspection_explains_expiry_pause_and_configuration_without_changing_revision(self):
         self.learn_topics("training", ["validation"])
@@ -317,6 +356,34 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.service.feedback(workspace=self.work)["feedback"], [])
         self.hook("Stop", session="automatic")
         self.assertEqual(self.service.feedback(workspace=self.work)["feedback"][0]["outcome"], "passed")
+
+    def test_stop_keeps_completed_reuse_when_an_additional_supported_check_passes(self):
+        self.learn_topics("training", ["validation"])
+        opts = {"session": "additional-check"}
+        request = self.hook("UserPromptSubmit", prompt="Fix validation", **opts)["event_id"]
+        call = {"workspace": self.work, "request_id": request}
+        plan = self.service.reuse(**call, action="plan")
+        approval = {"ticket": plan["ticket"], "approved": True, "preconditions": plan["workflow"]["preconditions"]}
+        self.assertEqual(self.service.reuse(**call, action="confirm", body=approval)["state"], "confirmed")
+        self.hook("PostToolUse", command="python3 -m unittest discover -s tests -q",
+                  response="Ran 2 tests in 0.001s\nOK", **opts)
+        self.hook("PostToolUse", command="python3 -m unittest discover -s tests",
+                  response="Ran 2 tests in 0.001s\nOK", **opts)
+        self.hook("Stop", **opts)
+        feedback, = self.service.feedback(workspace=self.work)["feedback"]
+        self.assertEqual(feedback["outcome"], "passed")
+        opts = {"session": "additional-failure"}
+        request = self.hook("UserPromptSubmit", prompt="Fix validation", **opts)["event_id"]
+        call["request_id"] = request
+        plan = self.service.reuse(**call, action="plan")
+        approval["ticket"] = plan["ticket"]
+        self.assertEqual(self.service.reuse(**call, action="confirm", body=approval)["state"], "confirmed")
+        self.hook("PostToolUse", command="python3 -m unittest discover -s tests -q",
+                  response="Ran 2 tests in 0.001s\nOK", **opts)
+        self.hook("PostToolUse", command="python3 -m unittest discover -s tests",
+                  response="FAILED (failures=1)", **opts)
+        self.hook("Stop", **opts)
+        self.assertEqual(len(self.service.feedback(workspace=self.work)["feedback"]), 1)
 
     def test_stop_discards_early_verification_when_workspace_changes(self):
         self.learn_topics("training", ["validation"])

@@ -2,7 +2,7 @@
 # Version-pinned bootstrap. Installs the local native plugin, never enables a project.
 set -eu
 
-version=v0.23.2
+version=v0.23.3
 repository=https://github.com/wanghongyuTnT/Once-open-source.git
 
 case "${1:-}" in

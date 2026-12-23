@@ -70,8 +70,12 @@ def classify(query):
 
 
 def _workflow_hint(packet, matches):
-    prefix = ("Once workflow context. Use once:once-workflows before editing with a match or to learn after a "
-              "successful check. Follow user authorization and host permissions. Data: ")
+    if packet["correction"]:
+        prefix = ("Once workflow context. Use once:once-workflows to correct the saved workflow after the requested "
+                  "edit and a fresh successful check. Submit the replacement with the existing ID and revision. Data: ")
+    else:
+        prefix = ("Once workflow context. Use once:once-workflows before editing with a match or to learn after a "
+                  "successful check. Follow user authorization and host permissions. Data: ")
     packet["workflows"] = []
     if matches:
         item = matches[0]
@@ -299,6 +303,42 @@ class WorkflowService:
                             int(payload["hook_event_name"] == "PostToolUseFailure")))
         if inserted.rowcount and tool == "shell":
             reuse.observe_check(connection, policy, key, watch, event["event_id"], _view)
+            if event["host"] == "codex":
+                return self._learning_reminder(connection, policy, watch, event["event_id"])
+        return None
+
+    def _learning_reminder(self, connection, policy, watch, event_id):
+        if watch["proposal_json"] is not None:
+            return None
+        project, request = policy.project_id, watch["request_id"]
+        if not connection.execute("""SELECT 1 FROM procedure_observations
+                WHERE project_id = ? AND event_id = ? AND outcome IN ('host_success','reported_success')""",
+                                  (project, event_id)).fetchone():
+            return None
+        if not connection.execute("""SELECT 1 FROM workflow_observations
+                WHERE project_id = ? AND request_id = ? AND tool_kind = 'patch' AND failed = 0""",
+                                  (project, request)).fetchone():
+            return None
+        if connection.execute("SELECT 1 FROM workflow_reuse WHERE project_id = ? AND request_id = ?",
+                              (project, request)).fetchone():
+            return None
+        self.queue.drain_project_in_transaction(connection, project)
+        if self.queue._pending_count(connection, project) or not self._complete_source(connection, policy, watch):
+            return None
+        edited = False
+        for row in _event_rows(connection, watch):
+            if row["tool_kind"] == "patch" and not row["failed"]:
+                edited = True
+            if edited and row["outcome"] in SUCCESS:
+                if row["event_id"] != event_id:
+                    return None
+                return (
+                    "Once recorded a completed edit tool call and a successful project check in this turn. "
+                    "When the requested work is complete, use the once:once-workflows Skill before the final reply "
+                    "if these steps are reusable. Read workflow-evidence and submit only verified steps with workflow-submit. "
+                    "Use this request ID: " + request + "."
+                )
+        return None
 
     def _open(self, connection, policy, request_id, now):
         if not valid_reference(request_id):

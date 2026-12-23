@@ -140,7 +140,8 @@ def _verification(item, plan, observations, anchors):
     if order != sorted(set(order)) or order[0] <= plan["after"]:
         return {"error": "checks_unverified"}
     if any(row["sequence"] > order[-1] and (row["failed"] or row["tool_kind"] == "patch"
-                                          or row["step_id"] is not None) for row in observations):
+              or row["step_id"] is not None and row["outcome"] not in ("host_success", "reported_success"))
+           for row in observations):
         return {"error": "checks_unverified"}
     return {"state": "checks_verified", "checks": [{"event_id": check["event_id"], "result": check["result"]}
                                                    for check in checks]}
@@ -192,12 +193,16 @@ def observe_check(connection, policy, key, watch, event_id, item_loader):
     if row is None or row["step_id"] not in BY_CODE:
         return
     item = item_loader(workflow)
-    plan["state"] = "confirmed"
     expected = [_check_key(step) for step in item["steps"] if step["action"] == "verify"]
     fingerprints = {_check_key(step): step.get("check_fingerprint", workflow["fingerprint"])
                     for step in item["steps"] if step["action"] == "verify"}
     argv = list(BY_CODE[row["step_id"]][0])
     observed_key = (tuple(argv), row["workdir"])
+    if observed_key not in fingerprints and row["outcome"] in ("host_success", "reported_success"):
+        # An additional successful check cannot replace the required checks.
+        # The final snapshot still has to match the required check's snapshot.
+        return
+    plan["state"] = "confirmed"
     try:
         root, anchors = _snapshot(connection, policy, key, item)
     except (OSError, ValueError):

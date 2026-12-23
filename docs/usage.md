@@ -214,3 +214,9 @@ A healthy report means no listed data issues were detected. It does not assert s
 ### Tool retries and workflow corrections
 
 Codex tool events with session, turn, and tool-use IDs keep a single local event reference across identical retries. New invocations in later turns retain their own evidence. When asking the host to correct a remembered workflow, describe the desired change and continue through the usual check and review. Explicit read-only questions about saved workflows still use workflow inspection.
+
+### Finish learning after a successful check
+
+Codex can receive one reminder after an observed edit and a verified supported check during a learning turn. The native Skill can summarize reusable steps from those observations before the regular reply. Explicit corrections use the current workflow ID and revision with fresh evidence. If a later supported check also passes, it can coexist with the checks required for a reuse receipt. A later failure or workspace change still prevents a passed receipt.
+
+Live-model smoke tests used disposable synthetic projects. Independent task results and Once reuse receipts are measured separately.

@@ -503,6 +503,25 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.recall("Validation is broken")["state"], "matched")
         self.assertEqual(self.recall("Explain why validation is broken")["state"], "no_match")
 
+    def test_compound_topic_can_match_a_partial_term_with_the_exact_edit_file(self):
+        request, proposal, options = self.observe(session="build-training", prompt="Fix build output paths")
+        proposal["topics"] = ["build-paths"]
+        self.assertEqual(self.submit(request, proposal)["state"], "staged")
+        self.hook("Stop", **options)
+        recall = dict(workspace=self.work, semantic=True)
+        query = "Fix build manifest output in source.py"
+        result = self.service.recall(**recall, query=query)
+        self.assertEqual(result["state"], "matched")
+        self.assertEqual(result["workflows"][0]["topics"], ["build-paths"])
+        for unrelated in ("Fix build manifest output", "Fix build manifest output in other.py",
+                          "Add a build manifest in source.py", "Fix keyboard navigation in source.py",
+                          "Explain why build manifest output fails in source.py"):
+            self.assertEqual(self.service.recall(**recall, query=unrelated)["state"], "no_match", unrelated)
+        self.assertEqual(self.recall(query)["state"], "no_match")
+        packet = self.hook("UserPromptSubmit", prompt=query, session="build-holdout")
+        plan = self.service.reuse(workspace=self.work, request_id=packet["event_id"], action="plan")
+        self.assertEqual(plan["workflow"]["workflow_id"], result["workflows"][0]["workflow_id"])
+
     def test_capacity_is_reported_before_staging_and_explicit_removal_frees_slot(self):
         with patch("once.procedures.workflows.MAX_WORKFLOWS", 2):
             self.learn_topics("existing", ["validation"])

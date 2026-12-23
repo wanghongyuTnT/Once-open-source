@@ -9,7 +9,7 @@ import unicodedata
 
 from once.domain.events import valid_reference
 from once.procedures.commands import BY_CODE
-from once.procedures.matching import normalize, path_rank, topic_rank
+from once.procedures.matching import compound_topic_match, explicit_paths, normalize, path_rank, topic_rank
 from once.procedures import reuse
 from once.procedures.service import _fingerprint, tool_workdir
 from once.store.database import StoreUnavailable
@@ -583,6 +583,9 @@ class WorkflowService:
         if not exact and intent is None:
             return {"state": "no_match", "workflows": []}
         normalized = normalize(normalized)
+        paths = explicit_paths(query, policy.scope) if not exact else set()
+        if paths is None:
+            return {"state": "no_match", "workflows": []}
         candidates = []
         for row in connection.execute("""SELECT * FROM workflows WHERE project_id = ? AND state = 'ready'
                 AND last_seen >= ? ORDER BY last_seen DESC, workflow_id""",
@@ -592,9 +595,14 @@ class WorkflowService:
                 rank = (1, 0, 0, 0) if item["workflow_id"] == identifier else (0, 0, 0, 0)
             elif item["intent"] == intent or correction:
                 topic = topic_rank(item["topics"], normalized, semantic=semantic and not correction)
-                path = path_rank(item["steps"], query, policy.scope)
-                if not any(topic) or path < 0:
+                path = path_rank(item["steps"], paths)
+                if path < 0:
                     continue
+                if not any(topic):
+                    edit_files = {step["anchor"] for step in item["steps"] if step["action"] == "edit" and "anchor" in step}
+                    if (not semantic or correction or not paths & edit_files
+                            or not compound_topic_match(item["topics"], query)):
+                        continue
                 rank = (path, *topic)
             else:
                 continue

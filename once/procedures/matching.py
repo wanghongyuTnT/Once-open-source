@@ -48,19 +48,31 @@ def topic_rank(topics, query, *, semantic):
     return len(literal), specificity, len(aliases - literal)
 
 
-def path_rank(steps, query, scope):
-    """Prefer explicit project-relative paths and reject conflicting file targets."""
-    mentioned = set()
+def compound_topic_match(topics, query):
+    query = normalize(_PATH.sub(" ", query))
+    return any(_contains(word, query) for topic in topics if "-" in topic
+               for word in normalize(topic).split() if len(word) >= 4)
+
+
+def explicit_paths(query, scope):
+    paths = set()
     for value in _PATH.findall(query):
-        target = PurePosixPath(value)
-        if ".." in target.parts:
-            return -1
-        if target.is_absolute():
+        path = PurePosixPath(value)
+        if ".." in path.parts:
+            return None
+        if path.is_absolute():
             try:
-                target = target.relative_to(scope)
+                path = path.relative_to(scope)
             except ValueError:
-                return -1
-        mentioned.add(target.as_posix())
+                return None
+        paths.add(path.as_posix())
+    return paths
+
+
+def path_rank(steps, mentioned):
+    """Prefer explicit project-relative paths and reject conflicting file targets."""
+    if mentioned is None:
+        return -1
     if not mentioned:
         return 0
     paths = {step[field] for step in steps for field in ("anchor", "cwd") if field in step}

@@ -222,3 +222,5 @@ Codex can receive one reminder after an observed edit and a verified supported c
 Live-model smoke tests used disposable synthetic projects. Independent task results and Once reuse receipts are measured separately.
 
 Supported Python module checks accept `-B` or the literal `PYTHONDONTWRITEBYTECODE=1` prefix and keep the same verification identity. Other shell prefixes and arbitrary commands stay outside the check catalog.
+
+With semantic matching enabled, a request can also match part of a compound topic when it names an exact saved edit file and has the same development intent. The shared word must occur outside the file path. Complete topic matches take priority and equally ranked candidates remain ambiguous.

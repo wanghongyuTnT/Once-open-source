@@ -16,7 +16,7 @@ CLI 使用本插件 `../../scripts/once`（相对于本 SKILL.md，使用实际�
 
 用户询问 Once 记住了什么、为什么推荐某条流程、为何不再使用或如何暂停时，先通过 `workflows --workspace <项目根目录>` 定位经验，再调用 `workflow-inspect <workflow_id> --workspace <项目根目录>`。用实际主题、来源宿主、来源事件引用、文件范围、修订、有效期及 eligibility 解释。available 表示当前可用，paused 表示用户已暂停，expired 表示已过期，configuration_changed / module_configuration_changed 表示配置已变，anchor_unavailable / module_unavailable 表示路径不可用，source_missing 表示证据不完整。检查失败则明确说明暂不可读取。仅凭历史检查不宣称当前任务成功。
 
-管理请求无需归纳新流程。用户明确选择暂停、恢复或移除哪条经验后，按其当前修订调用相应 workflow-pause、workflow-resume、workflow-remove。用户要求纠正流程时，在新的实际成功开发回合中按下文流程归纳。结果存在歧义时先说明候选的主题和文件范围。
+管理请求无需归纳新流程。若用户问为什么没有学到经验，先用 `project-health --workspace <项目根目录>` 检查采集模式、缺口、容量与保留期，按实际结果说明原因。用户明确选择暂停、恢复或移除哪条经验后，按其当前修订调用相应 workflow-pause、workflow-resume、workflow-remove。用户要求纠正流程时，在新的实际成功开发回合中按下文流程归纳。结果存在歧义时先说明候选的主题和文件范围。
 
 ## 复用已召回的工作流
 

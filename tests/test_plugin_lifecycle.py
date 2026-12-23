@@ -7,6 +7,8 @@ import unittest
 from once.adapters.installation import build_daily_bundle
 from once.adapters.lifecycle import NativePlugin, data_status, prepared_bundle, select_host
 from once.store import EventStore
+from once.store.health import project_health
+from once.store.queue import EventQueue
 
 
 class PluginLifecycleTest(unittest.TestCase):
@@ -32,6 +34,35 @@ class PluginLifecycleTest(unittest.TestCase):
         host = self.host([{"name": "once-local", "marketplaceSource": {"sourceType": "git"}}], [])
         self.assertEqual(host.install(self.bundle)["error"], "marketplace_conflict")
         self.assertFalse(self.data.exists())
+
+    def test_health_reports_capture_loss_and_retention_without_changing_data(self):
+        workspace = self.root / "project"
+        workspace.mkdir()
+        store = EventStore(self.data)
+        policy = store.authorize_project("demo", workspace, mode="evidence", daily=True)
+        EventQueue(store).note_unattributed_loss("demo", key_ref=policy.key_ref)
+        with store.database.transaction(write=True) as connection:
+            connection.execute("INSERT INTO capture_gaps VALUES (?,?,'capture_failed',1,?)",
+                               ("demo", "a" * 64, "2026-01-01T00:00:00Z"))
+        before = (self.data / "once.sqlite3").read_bytes()
+        report = project_health(store, workspace)
+        self.assertEqual(report["state"], "attention_required")
+        self.assertEqual(report["unattributed_losses"], 1)
+        self.assertEqual(report["capture_gaps"], 1)
+        self.assertIn("capture_incomplete", report["issues"])
+        self.assertEqual((self.data / "once.sqlite3").read_bytes(), before)
+        self.assertEqual(data_status(self.data, workspace)["project"]["health"], report)
+        store.pause_project("demo")
+        self.assertEqual(project_health(store, workspace)["collection"], "paused")
+
+    def test_health_does_not_fall_back_to_parent_of_revoked_child(self):
+        store = EventStore(self.data)
+        store.authorize_project("parent", self.root, mode="evidence", daily=True)
+        child = self.root / "child"
+        child.mkdir()
+        store.authorize_project("child", child, mode="evidence", daily=True)
+        store.revoke_project("child")
+        self.assertEqual(project_health(store, child), {"error": "not_authorized"})
 
     def test_repeat_install_and_absent_uninstall_do_not_mutate_host(self):
         source = self.bundle / "codex"

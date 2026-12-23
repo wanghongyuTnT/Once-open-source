@@ -14,6 +14,7 @@ from once.procedures.workflows import WorkflowService
 from once.store import EventStore
 from once.store.evidence import utc_time
 from once.store.maintenance import MaintenanceService
+from once.store.health import project_health
 
 
 class WorkflowTest(unittest.TestCase):
@@ -73,6 +74,19 @@ class WorkflowTest(unittest.TestCase):
         draft["topics"] = topics
         self.assertEqual(self.submit(request, draft)["state"], "staged")
         self.hook("Stop", **opts)
+
+    def test_health_identifies_old_data_and_explicit_retention_removes_it(self):
+        self.learn_topics("training", ["validation"])
+        later = utc_time() + timedelta(days=31)
+        health = project_health(self.store, self.work, now=later)
+        self.assertIn("retention_due", health["issues"])
+        self.assertEqual(health["retention"]["expired_workflows"], 1)
+        self.assertGreater(health["retention"]["old_events"], 0)
+        result = MaintenanceService(self.store).prune(project_id="demo", workspace=self.work, days=30, now=later)
+        self.assertEqual(result["state"], "pruned")
+        health = project_health(self.store, self.work, now=later)
+        self.assertEqual(health["counts"]["workflows"], 0)
+        self.assertEqual(health["retention"]["old_events"], 0)
 
     def test_natural_memory_questions_route_to_read_only_inspection(self):
         self.learn_topics("training", ["validation"])

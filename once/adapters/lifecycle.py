@@ -10,7 +10,8 @@ import subprocess
 
 from once.adapters.installation import build_daily_bundle
 from once.adapters.packaging import PLUGIN_VERSION, local_python, validate_marketplace_name
-from once.store import StoreUnavailable
+from once.store import EventStore, StoreUnavailable
+from once.store.health import project_health
 from once.store.backup import backup_data
 from once.store.database import Database, SCHEMA_VERSION
 from once.store.events import workspace_policy
@@ -82,6 +83,8 @@ def data_status(directory, workspace=None):
                         project["counts"] = {table: connection.execute(
                             f"SELECT count(*) FROM {table} WHERE project_id = ?", (policy.project_id,)).fetchone()[0]
                             for table in ("events", "pending_events", "workflows", "procedures")}
+                        if policy.mode != "off":
+                            project["health"] = project_health(EventStore(root, create=False), workspace)
                     report["project"] = project
         finally:
             connection.close()

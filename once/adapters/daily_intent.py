@@ -56,5 +56,5 @@ def memory_question(prompt):
         return False
     query = unicodedata.normalize("NFKC", prompt).casefold()
     subject = re.search(r"\bonce\b|记住的经验|已保存的流程|已学到的经验|saved workflows?|remembered workflows?", query)
-    action = re.search(r"\b(?:show|list|why|explain|inspect|pause|resume|forget|remove|status)\b|查看|列出|为什么|为何|来源|暂停|恢复|删除|忘记|状态", query)
+    action = re.search(r"\b(?:show|list|why|explain|inspect|pause|resume|forget|remove|status|health)\b|查看|列出|为什么|为何|来源|暂停|恢复|删除|忘记|状态|是否正常|没有学到", query)
     return bool(subject and action)

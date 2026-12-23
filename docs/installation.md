@@ -34,7 +34,7 @@ Restart the host. In Codex, review the bundled hooks through the host’s native
 From the repository:
 
 ```bash
-python3 -m once build-daily-bundle ./dist/once-daily-0.22.0 \
+python3 -m once build-daily-bundle ./dist/once-daily-0.23.0 \
   --shared-data-dir "$HOME/.local/share/once/data"
 ```
 
@@ -49,7 +49,7 @@ mkdir -p -m 700 "$HOME/.local/share/once/data"
 ### Codex
 
 ```bash
-codex plugin marketplace add "$(pwd)/dist/once-daily-0.22.0/codex"
+codex plugin marketplace add "$(pwd)/dist/once-daily-0.23.0/codex"
 codex plugin add once@once-local
 ```
 
@@ -58,7 +58,7 @@ Review the bundled hooks through the host's hook review flow and start a new ses
 ### Claude Code
 
 ```bash
-claude plugin marketplace add "$(pwd)/dist/once-daily-0.22.0/claude"
+claude plugin marketplace add "$(pwd)/dist/once-daily-0.23.0/claude"
 claude plugin install once@once-local --scope user
 ```
 
@@ -79,7 +79,7 @@ Once can prepare and validate a capability candidate for a supported successful 
 
 ## Upgrade from earlier preview versions
 
-Get the [v0.22.0 source](https://github.com/wanghongyuTnT/Once-open-source/releases/tag/v0.22.0) or its version-pinned install script. Close both hosts before updating. Versions 0.11.0 through 0.18.0 use schema 14; version 0.22.0 uses schema 15. `doctor` reports whether migration is required.
+Get the [v0.23.0 source](https://github.com/wanghongyuTnT/Once-open-source/releases/tag/v0.23.0) or its version-pinned install script. Close both hosts before updating. Versions 0.11.0 through 0.18.0 use schema 14; version 0.23.0 uses schema 15. `doctor` reports whether migration is required.
 
 For a schema 14 data directory, choose a **new private backup directory** and run:
 
@@ -100,7 +100,7 @@ python3 -m once update --host codex
 python3 -m once uninstall --host codex
 ```
 
-Substitute `claude-code` for the Claude Code profile. `doctor` reports host and plugin state, data binding, schema compatibility, and whether daily mode is enabled for the workspace. Hook trust is reviewed inside Codex. If the database reports `migration_required`, follow the migration-backup update steps above. The project status includes local event, pending event, workflow and procedure counts.
+Substitute `claude-code` for the Claude Code profile. `doctor` reports host and plugin state, data binding, schema compatibility, and whether daily mode is enabled for the workspace. Hook trust is reviewed inside Codex. If the database reports `migration_required`, follow the migration-backup update steps above. The project status includes local event, pending event, workflow and procedure counts plus project health diagnostics for collection gaps, capacity and retention.
 
 Run `update` from the new source checkout. It reuses the registered bundle’s data directory and re-registers the local source. The existing source bundle must still be readable. If a native command fails after registration changes, retry the same update command. Restart the host and review its hooks or permissions after updating. For host CLI details, see [Codex plugins](https://developers.openai.com/codex/plugins) and [Claude Code plugins reference](https://code.claude.com/docs/en/plugins-reference).
 

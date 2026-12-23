@@ -41,6 +41,10 @@ class DailyInstallationTest(unittest.TestCase):
         self.assertFalse(self.data.exists())
         enabled = self.call(self.codex, "enable-daily", "--workspace", ".", "--mode", "evidence")
         self.assertTrue(enabled["daily"])
+        for plugin in (self.codex, self.claude):
+            health = self.call(plugin, "project-health")
+            self.assertEqual(health["collection"], "active")
+            self.assertEqual(health["issues"], [])
         current = self.call(self.claude, "project-status")
         self.assertEqual(current["project_id"], enabled["project_id"])
         self.assertTrue(current["daily"])

@@ -38,6 +38,7 @@ from once.procedures.service import ProcedureService
 from once.procedures.workflows import WorkflowService
 from once.procedures.commands import KINDS
 from once.store import EventStore, StoreUnavailable
+from once.store.health import project_health
 from once.store.backup import backup_data, restore_data
 from once.store.evidence import EvidenceStore
 from once.store.maintenance import MaintenanceService
@@ -56,6 +57,7 @@ def _parser() -> argparse.ArgumentParser:
     authorize.add_argument("--daily", action="store_true", help="明确开启此项目的日常宿主接入")
     current = commands.add_parser("project-status")
     current.add_argument("--workspace", default=".")
+    commands.add_parser("project-health").add_argument("--workspace", default=".")
     enable_daily = commands.add_parser("enable-daily")
     enable_daily.add_argument("--workspace", required=True)
     enable_daily.add_argument("--mode", choices=("metadata", "evidence"), required=True)
@@ -383,6 +385,8 @@ def _run(args) -> dict | list:
         return _public_policy(store.authorize_project(args.project, args.scope, mode=args.mode, daily=args.daily))
     if args.command == "project-status":
         return store.project_status(args.workspace)
+    if args.command == "project-health":
+        return project_health(store, args.workspace)
     if args.command == "enable-daily":
         policy = store.authorize_daily(args.workspace, mode=args.mode)
         return _public_policy(policy) | {"daily": True}

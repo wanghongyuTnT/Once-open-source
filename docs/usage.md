@@ -191,3 +191,9 @@ Retrying the same valid confirmation preserves its original check boundary after
 Ask the agent “Show my saved Once workflows” or “Once 为什么推荐这条经验？” to inspect saved experience in the current project. The native Skill lists workflows and checks the chosen workflow with `workflow-inspect <workflow_id> --workspace <root>`. The read-only result includes its source, revision, scope, expiry and current eligibility. Queries preserve the original evidence and lifetime. Explicit management questions do not create learning turns or execution plans. Pausing, resuming or removing a workflow requires the user to choose it.
 
 Eligibility can report `available`, `paused`, `expired`, `configuration_changed`, `module_configuration_changed`, `anchor_unavailable`, `module_unavailable` or `source_missing`. The check uses the same eligibility logic as recall. Inspection requires current project evidence authorization and cannot read another project’s workflow.
+
+## Diagnose project learning
+
+Ask “Why has Once not learned anything?” or “Once 学习是否正常？” in the host. Its Skill can run `project-health --workspace <root>`. The read-only result reports active, paused, daily-disabled or metadata-only collection; event and workflow counts; capture gaps and loss markers; the 64-workflow capacity; and old data eligible for the default 30-day maintenance policy. `doctor` includes the same health result.
+
+A healthy report means no listed data issues were detected. It does not assert successful learning or current task correctness. Incomplete historical sessions retain their evidence gaps. Check hook trust and directory access when capture is incomplete. Review and explicitly remove unwanted workflows when capacity is reached; explicitly run retention-prune after reviewing retention needs. Diagnostics never clear gaps, delete data or change project authorization.

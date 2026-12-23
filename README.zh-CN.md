@@ -18,14 +18,14 @@ Once 是面向日常编码 Agent 的本地插件。它观察已授权项目中�
 - 宿主辅助归纳多步骤流程、项目内召回和明确纠正。
 - 本地任务调度、构建诊断和 Bug 复现辅助。
 
-当前 0.23.0 是公开预览版。受控写入示例覆盖项目根目录 `flags.json` 中的单键布尔开关新增。检查经验通过固定命令目录支持中英文召回。修复、实现、重构及代码变更类任务可以由宿主结合本轮成功检查归纳为多步骤建议。子模块检查保留实际工作目录及配置上下文，支持本地备份、暂停恢复、升级时的数据迁移，以及容量满额时显式移除单条经验。
+当前 0.23.1 是公开预览版。受控写入示例覆盖项目根目录 `flags.json` 中的单键布尔开关新增。检查经验通过固定命令目录支持中英文召回。修复、实现、重构及代码变更类任务可以由宿主结合本轮成功检查归纳为多步骤建议。子模块检查保留实际工作目录及配置上下文，支持本地备份、暂停恢复、升级时的数据迁移，以及容量满额时显式移除单条经验。
 
 ## 快速开始
 
 需要 Python 3.11+ 及兼容的本地 Codex 或 Claude Code CLI。核心使用 Python 标准库。
 
 ```bash
-installer=$(mktemp) && curl -fsSLo "$installer" https://raw.githubusercontent.com/wanghongyuTnT/Once-open-source/v0.23.0/install.sh && sh "$installer" --host codex
+installer=$(mktemp) && curl -fsSLo "$installer" https://raw.githubusercontent.com/wanghongyuTnT/Once-open-source/v0.23.1/install.sh && sh "$installer" --host codex
 # Claude Code 用户将 codex 换为 claude-code。
 ```
 
@@ -76,6 +76,8 @@ python3 -m once --data-dir "$HOME/.local/share/once/data" workflow-recall "修�
 ### 配对试点
 
 运行 `python3 -B tools/probe_workflows.py --paired-pilot` 测量隔离合成任务的召回、工作区验收与 CLI 墙钟。`workflow-pilot-report` 可汇总显式授权提供的收据。详见 [试点评测](docs/usage.md#paired-workflow-pilot)。
+
+获准的工作流试点可比较原宿主、普通 Skill 与 Once 三组，并按宿主汇总准确率、干预次数、耗时与成本。 [三组对照](docs/usage.md#compare-with-an-ordinary-skill)
 
 ## 验证项目
 

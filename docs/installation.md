@@ -34,7 +34,7 @@ Restart the host. In Codex, review the bundled hooks through the host’s native
 From the repository:
 
 ```bash
-python3 -m once build-daily-bundle ./dist/once-daily-0.23.0 \
+python3 -m once build-daily-bundle ./dist/once-daily-0.23.1 \
   --shared-data-dir "$HOME/.local/share/once/data"
 ```
 
@@ -49,7 +49,7 @@ mkdir -p -m 700 "$HOME/.local/share/once/data"
 ### Codex
 
 ```bash
-codex plugin marketplace add "$(pwd)/dist/once-daily-0.23.0/codex"
+codex plugin marketplace add "$(pwd)/dist/once-daily-0.23.1/codex"
 codex plugin add once@once-local
 ```
 
@@ -58,7 +58,7 @@ Review the bundled hooks through the host's hook review flow and start a new ses
 ### Claude Code
 
 ```bash
-claude plugin marketplace add "$(pwd)/dist/once-daily-0.23.0/claude"
+claude plugin marketplace add "$(pwd)/dist/once-daily-0.23.1/claude"
 claude plugin install once@once-local --scope user
 ```
 
@@ -79,7 +79,7 @@ Once can prepare and validate a capability candidate for a supported successful 
 
 ## Upgrade from earlier preview versions
 
-Get the [v0.23.0 source](https://github.com/wanghongyuTnT/Once-open-source/releases/tag/v0.23.0) or its version-pinned install script. Close both hosts before updating. Versions 0.11.0 through 0.18.0 use schema 14; version 0.23.0 uses schema 15. `doctor` reports whether migration is required.
+Get the [v0.23.1 source](https://github.com/wanghongyuTnT/Once-open-source/releases/tag/v0.23.1) or its version-pinned install script. Close both hosts before updating. Versions 0.11.0 through 0.18.0 use schema 14; version 0.23.1 uses schema 15. `doctor` reports whether migration is required.
 
 For a schema 14 data directory, choose a **new private backup directory** and run:
 

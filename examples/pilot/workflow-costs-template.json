@@ -1,0 +1,12 @@
+{
+  "codex": {
+    "A": {"setup_minutes": null, "maintenance_minutes": null, "extra_failure_minutes": null},
+    "B": {"setup_minutes": null, "maintenance_minutes": null, "extra_failure_minutes": null},
+    "C": {"setup_minutes": null, "maintenance_minutes": null, "extra_failure_minutes": null}
+  },
+  "claude-code": {
+    "A": {"setup_minutes": null, "maintenance_minutes": null, "extra_failure_minutes": null},
+    "B": {"setup_minutes": null, "maintenance_minutes": null, "extra_failure_minutes": null},
+    "C": {"setup_minutes": null, "maintenance_minutes": null, "extra_failure_minutes": null}
+  }
+}

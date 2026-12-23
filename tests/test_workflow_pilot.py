@@ -12,6 +12,83 @@ from tools.probe_workflows import _run_pilot_turn
 
 
 class WorkflowPilotTest(unittest.TestCase):
+    def test_three_arm_plan_retains_legacy_pair_and_measures_skill_and_precision(self):
+        samples = self.samples | {
+            "arms": ["baseline", "skill", "once"],
+            "once_version": "0.23.1",
+            "controls": self.three_arm_controls(),
+            "holdout": self.samples["holdout"] + [
+                {"id": "negative", "family": "negative-family", "date": "2026-01-03", "expected": "silent"},
+            ],
+        }
+        plan = prepare(samples, repetitions=2)
+        self.assertEqual(len(plan["runs"]), 24)
+        self.assertNotEqual(plan["runs"][0]["run_id"], prepare(samples | {"once_version": "1.0.0-rc.1"},
+                         repetitions=2)["runs"][0]["run_id"])
+        self.assertNotEqual([run["arm"] for run in plan["runs"][:3]],
+                            [run["arm"] for run in plan["runs"][3:6]])
+        with TemporaryDirectory() as temporary:
+            ledger = WorkflowReceipts(plan, samples, Path(temporary) / "receipts")
+            self.assertEqual(ledger.report()["unique_holdouts"], {"match": 1, "silent": 1})
+            for run in plan["runs"]:
+                if run["controls"]["host"] != "codex":
+                    continue
+                arm = run["arm"]
+                positive = run["case_id"] == "positive"
+                observation = {
+                    "suggestion": "relevant" if arm == "once" and positive else "irrelevant" if arm == "once" else "none",
+                    "task_passed": True,
+                    "wall_seconds": 12,
+                    "human_minutes": {"baseline": 10, "skill": 9, "once": 7}[arm],
+                    "cost": 1,
+                    "interventions": 1,
+                    "acceptance_ref": "fixture-check",
+                }
+                self.assertEqual(ledger.record(run["run_id"], observation)["state"], "recorded")
+            costs = {
+                group: {"setup_minutes": 0, "maintenance_minutes": 0, "extra_failure_minutes": 0}
+                for group in ("A", "B", "C")
+            }
+            costs["C"]["setup_minutes"] = 5
+            self.assertIsNone(ledger.report()["hosts"]["codex"]["skill_pairs"]["human_time"]["net_minutes_saved"])
+            result = ledger.report(costs={"codex": costs})
+            self.assertEqual(result["once_version"], "0.23.1")
+            host = result["hosts"]["codex"]
+            self.assertEqual(host["arms"]["once"]["precision"]["rate"], 0.5)
+            self.assertEqual(host["arms"]["once"]["interventions"]["total"], 4)
+            self.assertEqual(host["arms"]["once"]["cost_per_passed_task"], 1)
+            self.assertEqual(host["pairs"]["human_minutes"]["median_saved"], 3)
+            self.assertEqual(host["skill_pairs"]["human_minutes"]["median_saved"], 2)
+            self.assertEqual(host["pairs"]["human_time"]["relative_reduction"], 0.3)
+            self.assertEqual(host["pairs"]["wall_time"], {"paired_successes": 2, "relative_increase": 0})
+            self.assertEqual(host["skill_pairs"]["human_time"]["net_minutes_saved"], 3)
+            self.assertIsNone(result["hosts"]["claude-code"]["arms"]["once"]["precision"]["rate"])
+
+    def test_three_arm_receipt_requires_reference_for_completed_acceptance(self):
+        samples = self.samples | {"arms": ["baseline", "skill", "once"], "once_version": "0.23.1",
+                                  "controls": self.three_arm_controls()}
+        plan = prepare(samples)
+        run = plan["runs"][0]
+        record = {
+            "suggestion": None, "task_passed": True, "wall_seconds": None, "human_minutes": None, "cost": None,
+        }
+        with TemporaryDirectory() as temporary:
+            ledger = WorkflowReceipts(plan, samples, Path(temporary) / "receipts")
+            with self.assertRaisesRegex(ValueError, "acceptance_reference_required"):
+                ledger.record(run["run_id"], record)
+            failed = record | {"task_passed": False, "execution": "host_error"}
+            self.assertEqual(ledger.record(run["run_id"], failed)["state"], "recorded")
+            arm = ledger.report()["hosts"][run["controls"]["host"]]["arms"][run["arm"]]
+            self.assertEqual(arm["task_pass"]["rate"], 0)
+            self.assertIsNone(arm["precision"]["rate"])
+
+    def test_synthetic_plan_preserves_source_and_rejects_pilot_authorization(self):
+        samples = self.samples | {"source": "synthetic", "authorization_ref": None}
+        plan = prepare(samples)
+        self.assertEqual(report(plan["suite"], [], plan=plan, samples=samples)["source"], "synthetic")
+        with self.assertRaisesRegex(ValueError, "invalid_samples"):
+            prepare(samples | {"authorization_ref": "approval-01"})
+
     def test_planned_receipt_is_bound_to_case_arm_and_control(self):
         samples = self.samples
         plan = prepare(samples, repetitions=2)
@@ -79,6 +156,9 @@ class WorkflowPilotTest(unittest.TestCase):
         self.row = {"case_id": "positive", "arm": "once", "controls": self.controls,
                     "suggestion": "relevant", "task_passed": True, "wall_seconds": 10,
                     "human_minutes": 2, "cost": None}
+
+    def three_arm_controls(self):
+        return {host: control | {"skill_ref": "fixture-skill-v1"} for host, control in self.samples["controls"].items()}
 
     def test_missing_rows_and_unknown_cost_do_not_count_as_zero(self):
         result = report(self.suite, [self.row])

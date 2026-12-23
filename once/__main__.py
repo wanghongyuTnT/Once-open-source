@@ -220,6 +220,7 @@ def _parser() -> argparse.ArgumentParser:
     receipt_source.add_argument("--receipt-dir")
     workflow_pilot.add_argument("--plan")
     workflow_pilot.add_argument("--samples")
+    workflow_pilot.add_argument("--costs", help="JSON file with per-host A/B/C overhead minutes")
     pilot_plan = commands.add_parser("workflow-pilot-prepare")
     pilot_plan.add_argument("--samples", required=True)
     pilot_plan.add_argument("--repetitions", type=int, default=1)
@@ -313,18 +314,19 @@ def _run(args) -> dict | list:
     if args.command == "workflow-pilot-report":
         if bool(args.plan) != bool(args.samples) or bool(args.plan) == bool(args.suite):
             raise ValueError("provide_suite_or_plan_and_samples")
+        costs = load_json(args.costs) if args.costs else None
         if args.suite:
             if args.receipt_dir:
                 raise ValueError("plan_required")
-            return workflow_pilot_report(load_json(args.suite), load_json(args.receipts))
+            return workflow_pilot_report(load_json(args.suite), load_json(args.receipts), costs=costs)
         plan = load_json(args.plan)
         samples = load_json(args.samples)
         if args.receipt_dir:
-            return WorkflowReceipts(plan, samples, args.receipt_dir).report()
+            return WorkflowReceipts(plan, samples, args.receipt_dir).report(costs=costs)
         if type(plan) is not dict or "suite" not in plan:
             raise ValueError("plan_mismatch")
         return workflow_pilot_report(plan["suite"], load_json(args.receipts),
-                                     plan=plan, samples=samples)
+                                     plan=plan, samples=samples, costs=costs)
     if args.command in ("install", "update", "doctor", "uninstall"):
         try:
             host = NativePlugin(select_host(args.host), args.name)

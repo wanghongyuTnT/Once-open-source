@@ -18,14 +18,14 @@ Once is a local plugin for everyday coding agents. It observes development in au
 - Host-assisted multi-step development workflow learning, recall, and explicit correction.
 - Local task scheduling, build diagnosis and bug reproduction assistance.
 
-Version 0.23.0 is a public preview. The controlled write example adds a single Boolean flag to the project-root `flags.json`. Check memories use a fixed command catalog with Chinese and English recall. Multi-step workflows cover eligible fixes, features, refactors and code changes through host summaries grounded in observed successful checks. Module checks keep their observed working directory and configuration context. The preview includes local backup, paused recovery, schema-aware native updates and explicit removal of a saved workflow when personal capacity is reached.
+Version 0.23.1 is a public preview. The controlled write example adds a single Boolean flag to the project-root `flags.json`. Check memories use a fixed command catalog with Chinese and English recall. Multi-step workflows cover eligible fixes, features, refactors and code changes through host summaries grounded in observed successful checks. Module checks keep their observed working directory and configuration context. The preview includes local backup, paused recovery, schema-aware native updates and explicit removal of a saved workflow when personal capacity is reached.
 
 ## Quick start
 
 Requires Python 3.11+ and a compatible local Codex or Claude Code CLI. The core uses the Python standard library.
 
 ```bash
-installer=$(mktemp) && curl -fsSLo "$installer" https://raw.githubusercontent.com/wanghongyuTnT/Once-open-source/v0.23.0/install.sh && sh "$installer" --host codex
+installer=$(mktemp) && curl -fsSLo "$installer" https://raw.githubusercontent.com/wanghongyuTnT/Once-open-source/v0.23.1/install.sh && sh "$installer" --host codex
 # For Claude Code, replace codex with claude-code.
 ```
 
@@ -86,6 +86,8 @@ Inspect project-local check feedback and export a workflow’s structure as a dr
 ### Run a paired workflow pilot
 
 Run `python3 -B tools/probe_workflows.py --paired-pilot` to observe recall, independent workspace checks, and elapsed CLI time on isolated synthetic tasks. Use `workflow-pilot-report` to summarize your own explicitly authorized receipts. See [paired workflow pilot](docs/usage.md#paired-workflow-pilot).
+
+The authorized workflow trial also supports original host, ordinary Skill, and Once. Its report summarizes accuracy, interventions, time and cost for each host. [Three-arm workflow trial](docs/usage.md#compare-with-an-ordinary-skill)
 
 ## Try the project
 

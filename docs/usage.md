@@ -182,6 +182,19 @@ python3 -m once workflow-pilot-report --plan plan.json --samples samples.json --
 
 The parent directory must exist. The recorder creates a private receipt directory on first use and binds it to the plan. Identical submissions return `duplicate`, and conflicting submissions fail. You can report before recording or resume reporting at any point. Keep the original manifest and plan with the directory. Batch reports can still read a JSON array through `--receipts`.
 
+### Compare with an ordinary Skill
+
+The [sample manifest template](../examples/pilot/workflow-samples-template.json) includes `arms` and `once_version`. Set the version used in the trial and provide a `skill_ref` in each host's controls. Use the corresponding Skill revision for the `skill` arm, enable Once in the `once` arm and start each run from the same project state. The prior two-arm manifests still work. For a synthetic rehearsal set `source` to `synthetic` and `authorization_ref` to `null`.
+
+Each completed three-arm observation with a known `task_passed` value carries an `acceptance_ref` for an independent test or review. Observations can also include `interventions`, `input_tokens` and `output_tokens`. Keep missing measurements as `null`. Timeouts and host errors count as failed tasks. Store trial receipts and supporting materials locally.
+
+```bash
+python3 -m once workflow-pilot-report --plan plan.json --samples samples.json \
+  --receipt-dir receipts --costs workflow-costs.json
+```
+
+Use the [overhead template](../examples/pilot/workflow-costs-template.json) for one-time setup, maintenance and additional failure recovery minutes for each arm and host. Count each minute once. The report exposes precision and recall, intervention and token totals, cost per passed task, and both comparisons from the same assignments. Relative changes use median durations from matched positive tasks where both arms passed. Net human time includes all planned task outcomes and the measured overhead. The net value is `null` until each task and overhead measurement is present. The unique holdout count counts each case ID once across repetitions.
+
 ### Resume a confirmed reuse plan
 
 Retrying the same valid confirmation preserves its original check boundary after edits have begun. `workflow-reuse status` takes the current request ID, workspace and ticket JSON on stdin and returns the plan state and current verification result. It can show a cancelled plan. A verification preview can be cancelled before Stop. A cancelled plan produces no passed feedback. Normal task completion still uses automatic checkpoint verification.

@@ -1,6 +1,6 @@
 """Host-summarized, evidence-bound development workflows; advisory only."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -177,32 +177,59 @@ def _view(row):
             "last_seen": row["last_seen"]}
 
 
-def _available(connection, policy, row, fingerprint, now, key):
-    if row["fingerprint"] != fingerprint or row["last_seen"] < timestamp(now - MEMORY_TTL):
-        return False
+def _unavailable_reason(connection, policy, row, fingerprint, now, key):
+    if row["fingerprint"] != fingerprint:
+        return "configuration_changed"
+    if row["last_seen"] < timestamp(now - MEMORY_TTL):
+        return "expired"
     item = _view(row)
     for step in item["steps"]:
         if "anchor" in step and (not _safe_anchor(policy.scope, step["anchor"])
                 or workspace_policy(connection, (Path(policy.scope) / step["anchor"]).parent) != policy):
-            return False
+            return "anchor_unavailable"
         if "cwd" in step:
             cwd = step["cwd"]
             try:
                 if (tool_workdir(connection, policy, policy.scope, {"workdir": cwd}) != cwd
                         or _fingerprint(policy, key, cwd) != step.get("check_fingerprint")):
-                    return False
+                    return "module_configuration_changed"
             except (OSError, ValueError):
-                return False
+                return "module_unavailable"
     refs = [item["request_id"], item["checkpoint_ref"]] + [step["event_id"] for step in item["steps"]]
-    return all(valid_reference(ref) and connection.execute(
+    complete = all(valid_reference(ref) and connection.execute(
         "SELECT 1 FROM events WHERE project_id = ? AND event_id = ? AND source = 'live'",
         (policy.project_id, ref)).fetchone() is not None for ref in refs)
+    return None if complete else "source_missing"
+
+
+def _available(connection, policy, row, fingerprint, now, key):
+    return _unavailable_reason(connection, policy, row, fingerprint, now, key) is None
 
 
 class WorkflowService:
     def __init__(self, store):
         self.store = store
         self.queue = EventQueue(store)
+
+    def inspect(self, *, workspace, workflow_id, now=None):
+        if not valid_reference(workflow_id):
+            return {"error": "invalid_context"}
+        try:
+            with self.store.database.transaction() as connection:
+                policy = _eligible_policy(connection, workspace)
+                if policy is None:
+                    return {"error": "not_authorized"}
+                row = connection.execute("SELECT * FROM workflows WHERE project_id = ? AND workflow_id = ?",
+                                         (policy.project_id, workflow_id)).fetchone()
+                if row is None:
+                    return {"error": "unknown_workflow"}
+                key = self.store.keys.read(policy.key_ref)
+                reason = "paused" if row["state"] == "paused" else _unavailable_reason(
+                    connection, policy, row, _fingerprint(policy, key), utc_time(now), key)
+                return {"state": "inspected", "eligibility": reason or "available", "workflow": _view(row),
+                        "expires_at": timestamp(datetime.fromisoformat(row["last_seen"]) + MEMORY_TTL)}
+        except (StoreUnavailable, OSError, ValueError):
+            return {"error": "unavailable"}
 
     def prompt(self, connection, policy, key, event, turn_ref, query, workspace, now):
         if Path(workspace).resolve() != Path(policy.scope):

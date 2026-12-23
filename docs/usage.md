@@ -185,3 +185,9 @@ The parent directory must exist. The recorder creates a private receipt director
 ### Resume a confirmed reuse plan
 
 Retrying the same valid confirmation preserves its original check boundary after edits have begun. `workflow-reuse status` takes the current request ID, workspace and ticket JSON on stdin and returns the plan state and current verification result. It can show a cancelled plan. A verification preview can be cancelled before Stop. A cancelled plan produces no passed feedback. Normal task completion still uses automatic checkpoint verification.
+
+## Inspect remembered experience
+
+Ask the agent “Show my saved Once workflows” or “Once 为什么推荐这条经验？” to inspect saved experience in the current project. The native Skill lists workflows and checks the chosen workflow with `workflow-inspect <workflow_id> --workspace <root>`. The read-only result includes its source, revision, scope, expiry and current eligibility. Queries preserve the original evidence and lifetime. Explicit management questions do not create learning turns or execution plans. Pausing, resuming or removing a workflow requires the user to choose it.
+
+Eligibility can report `available`, `paused`, `expired`, `configuration_changed`, `module_configuration_changed`, `anchor_unavailable`, `module_unavailable` or `source_missing`. The check uses the same eligibility logic as recall. Inspection requires current project evidence authorization and cannot read another project’s workflow.

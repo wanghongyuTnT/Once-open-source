@@ -4,7 +4,7 @@ from datetime import timedelta
 import json
 from pathlib import Path
 
-from once.adapters.daily_intent import explicit_teaching, flag_related_prompt, flag_request
+from once.adapters.daily_intent import explicit_teaching, flag_related_prompt, flag_request, memory_question
 from once.bridge.flag_write import read_snapshot
 from once.bridge.reuse import ReuseService
 from once.domain.flags import INTENT, WORKFLOW, capability_id
@@ -140,6 +140,11 @@ class DailyService:
                         return None
                     connection.execute("DELETE FROM workflow_turns WHERE project_id = ? AND session_ref = ? AND request_id != ?",
                                        (project, event["session_ref"], event["event_id"]))
+                    if memory_question(payload.get("prompt")):
+                        _forget_turn(connection, project)
+                        return ("Once memory context. Use once:once-workflows to inspect saved workflows and explain "
+                                "their source, scope, eligibility and expiration. This is a management request. "
+                                "Use read-only inspection first; require the user's explicit choice for mutations.")
                     hint = self._prompt(connection, policy, context.key, event, payload, workspace, enrolled, current)
                     if hint is None and not flag_related_prompt(payload.get("prompt")):
                         hint = self.workflows.prompt(connection, policy, context.key, event,

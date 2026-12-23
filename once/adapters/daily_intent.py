@@ -1,6 +1,7 @@
 """只识别首个固定工作流中的无歧义日常请求。"""
 
 import re
+import unicodedata
 
 from once.domain.flags import INTENT, KEY_PATTERN, valid_flag_key
 
@@ -47,3 +48,13 @@ def flag_related_prompt(prompt):
         return False
     return bool(re.search(r"布尔实验|实验配置|实验开关|boolean\s+(?:experiment\s+)?flag", prompt, re.I)
                 or ("开关" in prompt and re.search(KEY_PATTERN, prompt)))
+
+
+def memory_question(prompt):
+    """Route explicit memory management without collecting a new workflow."""
+    if type(prompt) is not str or not 0 < len(prompt) <= 2048:
+        return False
+    query = unicodedata.normalize("NFKC", prompt).casefold()
+    subject = re.search(r"\bonce\b|记住的经验|已保存的流程|已学到的经验|saved workflows?|remembered workflows?", query)
+    action = re.search(r"\b(?:show|list|why|explain|inspect|pause|resume|forget|remove|status)\b|查看|列出|为什么|为何|来源|暂停|恢复|删除|忘记|状态", query)
+    return bool(subject and action)

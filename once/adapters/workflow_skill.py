@@ -3,7 +3,7 @@
 
 WORKFLOW_SKILL = '''---
 name: once-workflows
-description: Learn repeatable multi-step coding workflows from the current verified development turn, recall related project workflows, and incorporate explicit user corrections. Use the Once workflow context as an opportunity to learn after successful checks.
+description: Learn verified coding workflows, recall related project experience, and incorporate corrections. Also inspect saved Once memories, explain their source and eligibility, and manage workflows on explicit user request.
 ---
 
 # Once 项目研发经验
@@ -11,6 +11,12 @@ description: Learn repeatable multi-step coding workflows from the current verif
 普通开发任务仍由当前宿主完成。收到 Once workflow context 后，在当前请求范围判断是否有值得复用的经验。先按照用户和仓库要求完成实际工作和检查。只在当前回合有清晰的可复用步骤、实际成功检查时归纳。
 
 CLI 使用本插件 `../../scripts/once`（相对于本 SKILL.md，使用实际绝对路径）。
+
+## 查看与解释经验
+
+用户询问 Once 记住了什么、为什么推荐某条流程、为何不再使用或如何暂停时，先通过 `workflows --workspace <项目根目录>` 定位经验，再调用 `workflow-inspect <workflow_id> --workspace <项目根目录>`。用实际主题、来源宿主、来源事件引用、文件范围、修订、有效期及 eligibility 解释。available 表示当前可用，paused 表示用户已暂停，expired 表示已过期，configuration_changed / module_configuration_changed 表示配置已变，anchor_unavailable / module_unavailable 表示路径不可用，source_missing 表示证据不完整。检查失败则明确说明暂不可读取。仅凭历史检查不宣称当前任务成功。
+
+管理请求无需归纳新流程。用户明确选择暂停、恢复或移除哪条经验后，按其当前修订调用相应 workflow-pause、workflow-resume、workflow-remove。用户要求纠正流程时，在新的实际成功开发回合中按下文流程归纳。结果存在歧义时先说明候选的主题和文件范围。
 
 ## 复用已召回的工作流
 

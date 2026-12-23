@@ -1,6 +1,7 @@
 import io
 from datetime import timedelta
 import json
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from once.adapters.claude.hook import observe as claude_observe
 from once.adapters.codex.hook import observe as codex_observe
+from once.adapters.installation import build_daily_bundle
 from once.procedures.workflows import WorkflowService
 from once.store import EventStore
 from once.store.evidence import utc_time
@@ -71,6 +73,53 @@ class WorkflowTest(unittest.TestCase):
         draft["topics"] = topics
         self.assertEqual(self.submit(request, draft)["state"], "staged")
         self.hook("Stop", **opts)
+
+    def test_natural_memory_questions_route_to_read_only_inspection(self):
+        self.learn_topics("training", ["validation"])
+        before = self.service.list(workspace=self.work)
+        for host, question in (("codex", "Once 为什么推荐这条经验？"),
+                               ("claude-code", "Show my saved Once workflows")):
+            result = self.hook("UserPromptSubmit", prompt=question, host=host, session=host)
+            self.assertIn("Once memory context", result["hook_context"])
+            self.assertNotIn(question, result["hook_context"])
+            self.assertEqual(self.service.evidence(workspace=self.work, request_id=result["event_id"])["error"],
+                             "unavailable_request")
+            self.hook("Stop", host=host, session=host)
+        self.assertEqual(self.service.list(workspace=self.work), before)
+        result = self.hook("UserPromptSubmit", prompt="Explain validation", session="ordinary")
+        self.assertNotIn("hook_context", result)
+
+    def test_inspection_explains_expiry_pause_and_configuration_without_changing_revision(self):
+        self.learn_topics("training", ["validation"])
+        item = self.recall("Fix validation")["workflows"][0]
+        args = {"workspace": self.work, "workflow_id": item["workflow_id"]}
+        inspected = self.service.inspect(**args)
+        self.assertEqual(inspected["eligibility"], "available")
+        self.assertEqual(inspected["workflow"]["revision"], item["revision"])
+        expired = self.service.inspect(**args, now=utc_time() + timedelta(days=31))
+        self.assertEqual(expired["eligibility"], "expired")
+        (self.work / "pyproject.toml").write_text("[tool.fixture]\nchanged = true\n")
+        self.assertEqual(self.service.inspect(**args)["eligibility"], "configuration_changed")
+        (self.work / "pyproject.toml").unlink()
+        self.service.set_enabled(**args, revision=item["revision"], enabled=False)
+        self.assertEqual(self.service.inspect(**args)["eligibility"], "paused")
+        other = self.work.parent / "other"
+        other.mkdir()
+        self.store.authorize_project("other", other, mode="evidence", daily=True)
+        self.assertEqual(self.service.inspect(workspace=other, workflow_id=item["workflow_id"])["error"], "unknown_workflow")
+
+    def test_both_packaged_launchers_inspect_the_same_memory(self):
+        self.learn_topics("training", ["validation"])
+        item = self.recall("Fix validation")["workflows"][0]
+        bundle = build_daily_bundle(self.work.parent / "plugins", self.data)
+        for host in ("codex", "claude"):
+            launcher = bundle / host / "plugins" / "once" / "scripts" / "once"
+            result = subprocess.run([str(launcher), "--data-dir", str(self.data), "workflow-inspect", item["workflow_id"],
+                                     "--workspace", str(self.work)], capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            observed = json.loads(result.stdout)
+            self.assertEqual(observed["eligibility"], "available")
+            self.assertEqual(observed["workflow"], item)
 
     def test_module_check_is_bound_to_its_workdir_and_configuration(self):
         module = self.work / "apps" / "module"

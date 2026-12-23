@@ -62,7 +62,7 @@ def _parser() -> argparse.ArgumentParser:
     disable_daily = commands.add_parser("disable-daily")
     disable_daily.add_argument("project")
     disable_daily.add_argument("--workspace", required=True)
-    for name in ("workflow-evidence", "workflow-submit", "workflow-recall", "workflows", "workflow-pause", "workflow-resume", "workflow-remove"):
+    for name in ("workflow-evidence", "workflow-submit", "workflow-recall", "workflows", "workflow-pause", "workflow-resume", "workflow-remove", "workflow-inspect"):
         workflow = commands.add_parser(name)
         workflow.add_argument("--workspace", default=".")
         if name in ("workflow-evidence", "workflow-submit"):
@@ -73,6 +73,8 @@ def _parser() -> argparse.ArgumentParser:
         elif name in ("workflow-pause", "workflow-resume", "workflow-remove"):
             workflow.add_argument("workflow_id")
             workflow.add_argument("--expected-revision", required=True, type=int)
+        elif name == "workflow-inspect":
+            workflow.add_argument("workflow_id")
     guarded = commands.add_parser("workflow-reuse")
     guarded.add_argument("action", choices=("plan", "confirm", "verify", "cancel", "status"))
     guarded.add_argument("--workspace", default=".")
@@ -392,6 +394,8 @@ def _run(args) -> dict | list:
             return service.recall(workspace=args.workspace, query=args.query, semantic=args.semantic)
         if args.command == "workflows":
             return service.list(workspace=args.workspace)
+        if args.command == "workflow-inspect":
+            return service.inspect(workspace=args.workspace, workflow_id=args.workflow_id)
         if args.command == "workflow-evidence":
             return service.evidence(workspace=args.workspace, request_id=args.request_id)
         if args.command == "workflow-submit":

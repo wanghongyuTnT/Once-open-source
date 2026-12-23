@@ -18,14 +18,14 @@ Once is a local plugin for everyday coding agents. It observes development in au
 - Host-assisted multi-step development workflow learning, recall, and explicit correction.
 - Local task scheduling, build diagnosis and bug reproduction assistance.
 
-Version 0.21.2 is a public preview. The controlled write example adds a single Boolean flag to the project-root `flags.json`. Check memories use a fixed command catalog with Chinese and English recall. Multi-step workflows cover eligible fixes, features, refactors and code changes through host summaries grounded in observed successful checks. Module checks keep their observed working directory and configuration context. The preview includes local backup, paused recovery, schema-aware native updates and explicit removal of a saved workflow when personal capacity is reached.
+Version 0.22.0 is a public preview. The controlled write example adds a single Boolean flag to the project-root `flags.json`. Check memories use a fixed command catalog with Chinese and English recall. Multi-step workflows cover eligible fixes, features, refactors and code changes through host summaries grounded in observed successful checks. Module checks keep their observed working directory and configuration context. The preview includes local backup, paused recovery, schema-aware native updates and explicit removal of a saved workflow when personal capacity is reached.
 
 ## Quick start
 
 Requires Python 3.11+ and a compatible local Codex or Claude Code CLI. The core uses the Python standard library.
 
 ```bash
-installer=$(mktemp) && curl -fsSLo "$installer" https://raw.githubusercontent.com/wanghongyuTnT/Once-open-source/v0.21.2/install.sh && sh "$installer" --host codex
+installer=$(mktemp) && curl -fsSLo "$installer" https://raw.githubusercontent.com/wanghongyuTnT/Once-open-source/v0.22.0/install.sh && sh "$installer" --host codex
 # For Claude Code, replace codex with claude-code.
 ```
 
@@ -38,6 +38,10 @@ Enable Once explicitly through a normal conversation in the project.
 > Enable Once for this project with local structured evidence learning.
 
 Continue asking the agent to develop as usual. Supported tasks can enter observation, verification and candidate generation. After explicit activation, relevant later requests can receive a matching capability and Skill. Controlled writes use host permissions and the separate Once confirmation gates.
+
+## Inspect saved experience
+
+Ask “Show my saved Once workflows” or “Why is this Once workflow unavailable?” in the host. The workflow Skill can explain recorded sources, file scope, expiry and eligibility, then apply an explicitly requested pause, resume or removal.
 
 ## Everyday procedure recall
 

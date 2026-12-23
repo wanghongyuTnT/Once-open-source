@@ -45,7 +45,8 @@ _INFORMATIONAL = re.compile(
     r"^(?:(?:please|could you|can you)\s+)*(?:explain|describe|show me how|tell me how|how (?:do|can|to)|what (?:is|would))\b"
     r"|^(?:请|帮我|请帮我)?(?:解释|说明|讲解|介绍|如何|怎么|为什么)"
 )
-_CORRECTION = re.compile(r"\b(?:correct|revise|update) (?:the )?(?:remembered|saved) workflow\b|纠正(?:已记住的?|已有|保存的?)?(?:经验|流程)|修正(?:经验|流程)")
+_CORRECTION = re.compile(r"\b(?:correct|revise|update) (?:the )?(?:remembered|saved) workflow\b"
+                         r"|(?:纠正|修正)(?:已?记住的?|已有|已?保存的?)?(?:经验|流程)")
 _TOPIC = re.compile(r"[a-z][a-z0-9-]{1,23}|[\u3400-\u9fff]{2,12}")
 _GENERIC = {"fix", "code", "task", "project", "test", "tests", "feature", "change", "update", "source",
             "修复", "代码", "项目", "测试", "修改", "开发", "功能"}

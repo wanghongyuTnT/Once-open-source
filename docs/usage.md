@@ -210,3 +210,7 @@ Eligibility can report `available`, `paused`, `expired`, `configuration_changed`
 Ask “Why has Once not learned anything?” or “Once 学习是否正常？” in the host. Its Skill can run `project-health --workspace <root>`. The read-only result reports active, paused, daily-disabled or metadata-only collection; event and workflow counts; capture gaps and loss markers; the 64-workflow capacity; and old data eligible for the default 30-day maintenance policy. `doctor` includes the same health result.
 
 A healthy report means no listed data issues were detected. It does not assert successful learning or current task correctness. Incomplete historical sessions retain their evidence gaps. Check hook trust and directory access when capture is incomplete. Review and explicitly remove unwanted workflows when capacity is reached; explicitly run retention-prune after reviewing retention needs. Diagnostics never clear gaps, delete data or change project authorization.
+
+### Tool retries and workflow corrections
+
+Codex tool events with session, turn, and tool-use IDs keep a single local event reference across identical retries. New invocations in later turns retain their own evidence. When asking the host to correct a remembered workflow, describe the desired change and continue through the usual check and review. Explicit read-only questions about saved workflows still use workflow inspection.

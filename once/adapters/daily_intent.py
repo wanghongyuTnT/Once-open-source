@@ -54,7 +54,14 @@ def memory_question(prompt):
     """Route explicit memory management without collecting a new workflow."""
     if type(prompt) is not str or not 0 < len(prompt) <= 2048:
         return False
-    query = unicodedata.normalize("NFKC", prompt).casefold()
-    subject = re.search(r"\bonce\b|记住的经验|已保存的流程|已学到的经验|saved workflows?|remembered workflows?", query)
-    action = re.search(r"\b(?:show|list|why|explain|inspect|pause|resume|forget|remove|status|health)\b|查看|列出|为什么|为何|来源|暂停|恢复|删除|忘记|状态|是否正常|没有学到", query)
-    return bool(subject and action)
+    query = unicodedata.normalize("NFKC", prompt).casefold().strip()
+    query = re.sub(r"^(?:(?:please|can you|could you)\s+|(?:请帮我|麻烦你|帮我|请)\s*)+", "", query)
+    action = (r"(?:show|list|why|what|explain|inspect|pause|resume|forget|remove|status|health)\b"
+              r"|查看|列出|为什么|为何|查一下|暂停|恢复|删除|忘记|状态|学习是否正常|有没有学到"
+              r"|(?:保存|记住|学到)了(?:什么|哪些)")
+    if re.match(r"once\b", query):
+        return re.match(action, query[4:].lstrip(" :：,，")) is not None
+    subject = (r"\bonce (?:workflows?|memory|memories|learning|status|health)\b"
+               r"|\b(?:has|does|did|is) once\b|\b(?:saved|remembered) (?:once )?workflows?\b"
+               r"|once\s*(?:的|保存|学到|记住|学习|没有学到)|记住的经验|已保存的流程|已学到的经验")
+    return bool(re.match(action, query) and re.search(subject, query))

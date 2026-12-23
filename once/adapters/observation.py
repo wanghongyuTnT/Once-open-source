@@ -30,14 +30,21 @@ def capture(queue, payload, context, normalizer, *, delivery_id=None):
     return result
 
 
-def _codex_request_delivery(payload, key):
-    if type(payload) is not dict or payload.get("hook_event_name") != "UserPromptSubmit":
+def _codex_delivery(payload, key):
+    if type(payload) is not dict:
         return None
-    session, turn = payload.get("session_id"), payload.get("turn_id")
-    if any(type(value) is not str or not 0 < len(value) <= 256 or not value.strip() for value in (session, turn)):
+    event = payload.get("hook_event_name")
+    if event not in ("UserPromptSubmit", "PostToolUse"):
+        return None
+    identifiers = [payload.get("session_id"), payload.get("turn_id")]
+    if event == "PostToolUse":
+        identifiers.append(payload.get("tool_use_id"))
+    if any(type(value) is not str or not 0 < len(value) <= 256 or not value.strip() for value in identifiers):
         return None
     try:
-        return reference(key, "once-codex-request-delivery-v1", session, turn)
+        if event == "UserPromptSubmit":
+            return reference(key, "once-codex-request-delivery-v1", *identifiers)
+        return reference(key, "once-codex-delivery-v1", event, *identifiers)
     except (UnicodeError, ValueError):
         return None
 
@@ -73,7 +80,7 @@ def observe(stream, data_directory, directory, normalizer, *, check_payload_cwd=
             return {"error": "scope_mismatch"}
         if narrowed is None or narrowed.policy != context.policy:
             return {"error": "scope_mismatch"}
-    delivery = None if check_payload_cwd else _codex_request_delivery(payload, context.key)
+    delivery = None if check_payload_cwd else _codex_delivery(payload, context.key)
     result = capture(queue, payload, context, normalizer, delivery_id=delivery)
     if ("error" not in result and (payload.get("hook_event_name") in ("UserPromptSubmit", "Stop")
             or (context.policy.can_learn

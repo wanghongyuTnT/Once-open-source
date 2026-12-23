@@ -32,7 +32,7 @@ class WorkflowTest(unittest.TestCase):
         self.number = 0
 
     def hook(self, name, *, prompt=None, command=None, response=None, host="codex", session="a", turn="one",
-             tool="Bash", workdir=None):
+             tool="Bash", workdir=None, tool_id=None):
         self.number += 1
         payload = {"session_id": session, "hook_event_name": name, "cwd": str(self.work)}
         if host == "codex":
@@ -40,7 +40,7 @@ class WorkflowTest(unittest.TestCase):
         if prompt is not None:
             payload["prompt"] = prompt
         if name.startswith("PostTool"):
-            payload.update(tool_name=tool, tool_use_id=f"call-{self.number}",
+            payload.update(tool_name=tool, tool_use_id=tool_id or f"call-{self.number}",
                            tool_input={"command": command}, tool_response=response)
             if workdir is not None:
                 payload["tool_input"]["workdir"] = str(workdir)
@@ -75,6 +75,25 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.submit(request, draft)["state"], "staged")
         self.hook("Stop", **opts)
 
+    def test_duplicate_codex_tool_delivery_does_not_discard_a_verified_workflow(self):
+        request = self.hook("UserPromptSubmit", prompt="Fix validation")["event_id"]
+        edit = self.hook("PostToolUse", command="edit source.py", tool_id="fixture-edit")["event_id"]
+        check = {"command": "python3 -m unittest discover -s tests -q", "tool_id": "fixture-check",
+                 "response": "Ran 2 tests in 0.001s\nOK"}
+        observed = self.hook("PostToolUse", **check)
+        repeated = self.hook("PostToolUse", **check)
+        self.assertEqual(repeated["state"], "duplicate")
+        self.assertEqual(repeated["event_id"], observed["event_id"])
+        proposal = {"topics": ["validation"], "preconditions": ["existing_tests"], "steps": [
+            {"action": "edit", "resource": "source", "anchor": "source.py", "event_id": edit},
+            {"action": "verify", "resource": "tests", "event_id": observed["event_id"]},
+        ]}
+        self.assertEqual(self.submit(request, proposal)["state"], "staged")
+        self.hook("Stop")
+        self.assertEqual(self.recall("Fix validation")["state"], "matched")
+        next_turn = self.hook("PostToolUse", turn="two", **check)
+        self.assertNotEqual(next_turn["event_id"], observed["event_id"])
+
     def test_health_identifies_old_data_and_explicit_retention_removes_it(self):
         self.learn_topics("training", ["validation"])
         later = utc_time() + timedelta(days=31)
@@ -91,17 +110,36 @@ class WorkflowTest(unittest.TestCase):
     def test_natural_memory_questions_route_to_read_only_inspection(self):
         self.learn_topics("training", ["validation"])
         before = self.service.list(workspace=self.work)
-        for host, question in (("codex", "Once 为什么推荐这条经验？"),
-                               ("claude-code", "Show my saved Once workflows")):
-            result = self.hook("UserPromptSubmit", prompt=question, host=host, session=host)
+        questions = (("codex", "Once 为什么推荐这条经验？"),
+                     ("claude-code", "Show my saved Once workflows"),
+                     ("codex", "Why has Once not learned anything?"),
+                     ("claude-code", "Once 保存了哪些流程？"),
+                     ("codex", "为什么 Once 没有学到经验？"))
+        for index, (host, question) in enumerate(questions):
+            session = f"management-{index}"
+            result = self.hook("UserPromptSubmit", prompt=question, host=host, session=session)
             self.assertIn("Once memory context", result["hook_context"])
             self.assertNotIn(question, result["hook_context"])
             self.assertEqual(self.service.evidence(workspace=self.work, request_id=result["event_id"])["error"],
                              "unavailable_request")
-            self.hook("Stop", host=host, session=host)
+            self.hook("Stop", host=host, session=session)
         self.assertEqual(self.service.list(workspace=self.work), before)
         result = self.hook("UserPromptSubmit", prompt="Explain validation", session="ordinary")
         self.assertNotIn("hook_context", result)
+
+    def test_memory_management_keeps_correction_and_ordinary_development_intents(self):
+        self.learn_topics("training", ["validation"])
+        for index, prompt in enumerate((
+            "Correct the saved workflow for validation: inspect the status before editing.",
+            "纠正已保存的流程，修复参数校验前先查看状态。",
+            "Fix validation and update Once status rendering",
+            "Fix validation; why does it crash once every hour?",
+        )):
+            result = self.hook("UserPromptSubmit", prompt=prompt, session=f"intent-{index}")
+            self.assertIn("Once workflow context.", result["hook_context"], prompt)
+            self.assertNotIn("Once memory context.", result["hook_context"], prompt)
+            packet = json.loads(result["hook_context"].split("Data: ", 1)[1])
+            self.assertEqual(packet["correction"], index < 2)
 
     def test_inspection_explains_expiry_pause_and_configuration_without_changing_revision(self):
         self.learn_topics("training", ["validation"])

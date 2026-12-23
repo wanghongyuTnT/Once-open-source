@@ -137,6 +137,9 @@ class CaptureQueueTest(unittest.TestCase):
 
     def test_long_running_worker_consumes_and_stops(self):
         repo = Path(__file__).resolve().parents[1]
+        # The observer uses a 50 ms Hook budget in this fixture. Monitoring a
+        # worker's progress can wait for its writer transaction to finish.
+        self.store.database.timeout = 2.0
         process = subprocess.Popen([sys.executable, "-B", "-m", "once", "--data-dir", str(self.data),
                                     "worker", "--interval", "0.05"], cwd=repo, text=True,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)

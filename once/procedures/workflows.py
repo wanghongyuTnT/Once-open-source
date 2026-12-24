@@ -248,12 +248,31 @@ class WorkflowService:
         if Path(workspace).resolve() != Path(policy.scope):
             return None
         project, session = policy.project_id, event["session_ref"]
+        intent, correction, _ = classify(query)
+        semantic = os.environ.get("ONCE_LOCAL_SEMANTIC_RECALL", "1") == "1"
         existing = _turn(connection, project, session)
         if existing is not None and existing["request_id"] == event["event_id"]:
-            return None
+            # DailyService has already rejected requests followed by later events.
+            # A duplicate can deliver the original prepared plan without reopening it.
+            if (correction or intent != existing["intent"] or existing["consent_version"] != policy.consent_version
+                    or existing["started_at"] < timestamp(now - TURN_TTL)):
+                return None
+            selected, workflow = reuse.selected_reuse(connection, existing)
+            if workflow is None:
+                return None
+            recall = self.recall_in_transaction(connection, policy, key, query, now, semantic=semantic)
+            if recall["state"] != "matched" or recall["workflows"][0]["workflow_id"] != selected["workflow_id"]:
+                return None
+            packet = {"request_id": event["event_id"], "intent": existing["intent"], "correction": False}
+            plan = json.loads(selected["plan_json"]) if selected["plan_json"] else None
+            if plan is not None:
+                if plan["state"] != "planned":
+                    return None
+                if self._complete_source(connection, policy, existing):
+                    packet["reuse_ticket"] = plan["ticket"]
+            return _workflow_hint(packet, recall["workflows"])
         connection.execute("DELETE FROM workflow_turns WHERE project_id = ? AND (session_ref = ? OR started_at < ?)",
                            (project, session, timestamp(now - TURN_TTL)))
-        intent, correction, normalized = classify(query)
         if intent is None or (event["host"] == "codex" and turn_ref is None):
             return None
         count = connection.execute("SELECT count(*) FROM workflow_turns WHERE project_id = ?", (project,)).fetchone()[0]
@@ -262,7 +281,6 @@ class WorkflowService:
         connection.execute("""INSERT INTO workflow_turns VALUES (?,?,?,?,?,?,?,?,NULL,NULL)""",
                            (project, event["event_id"], session, turn_ref, policy.consent_version, intent,
                             int(correction), timestamp(now)))
-        semantic = os.environ.get("ONCE_LOCAL_SEMANTIC_RECALL", "1") == "1"
         recall = self.recall_in_transaction(connection, policy, key, query, now, semantic=semantic)
         matches = recall["workflows"] if recall["state"] == "matched" else []
         packet = {"request_id": event["event_id"], "intent": intent, "correction": correction}

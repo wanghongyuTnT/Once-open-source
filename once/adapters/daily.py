@@ -97,10 +97,19 @@ class DailyService:
         self.procedures = ProcedureService(store)
         self.workflows = WorkflowService(store)
 
-    def handle(self, *, context, payload, event_id, workspace, now=None):
+    def observe_tool_in_transaction(self, connection, *, policy, key, event, payload, workspace, now=None):
+        if not policy.can_learn or not connection.execute(
+                "SELECT 1 FROM daily_projects WHERE project_id = ?", (policy.project_id,)).fetchone():
+            return None
+        turn_ref = _native_turn(payload, event, key)
+        current = utc_time(now)
+        self.procedures.observe_in_transaction(connection, policy, key, event, payload, turn_ref, workspace, current)
+        return self.workflows.observe(connection, policy, key, event, turn_ref, payload, workspace, current)
+
+    def handle_boundary(self, *, context, payload, event_id, workspace, now=None):
         """投递完成后仅在已开启日常模式的请求和检查点推进本地工作。"""
         name = payload.get("hook_event_name")
-        if name not in ("UserPromptSubmit", "Stop", "PostToolUse", "PostToolUseFailure"):
+        if name not in ("UserPromptSubmit", "Stop"):
             return None
         current = utc_time(now)
         draft = hint = None
@@ -112,18 +121,6 @@ class DailyService:
                 project = policy.project_id
                 enrolled = connection.execute("SELECT * FROM daily_projects WHERE project_id = ?", (project,)).fetchone()
                 if enrolled is None:
-                    return None
-                if name in ("PostToolUse", "PostToolUseFailure"):
-                    if policy.can_learn:
-                        queued = connection.execute("SELECT normalized FROM pending_events WHERE project_id = ? AND event_id = ?",
-                                                    (project, event_id)).fetchone()
-                        event = json.loads(queued["normalized"]) if queued else connection.execute(
-                            "SELECT * FROM events WHERE project_id = ? AND event_id = ?", (project, event_id)).fetchone()
-                        if event is not None:
-                            turn_ref = _native_turn(payload, event, context.key)
-                            self.procedures.observe_in_transaction(connection, policy, context.key, event, payload,
-                                turn_ref, workspace, current)
-                            return self.workflows.observe(connection, policy, context.key, event, turn_ref, payload, workspace, current)
                     return None
                 self.queue.drain_project_in_transaction(connection, project)
                 event = connection.execute("SELECT * FROM events WHERE project_id = ? AND event_id = ?",

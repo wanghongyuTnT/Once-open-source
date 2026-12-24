@@ -10,6 +10,8 @@ from unittest.mock import patch
 from once.adapters.claude.hook import observe as claude_observe
 from once.adapters.codex.hook import observe as codex_observe
 from once.adapters.installation import build_daily_bundle
+from once.adapters.codex.hook import capture_event
+from once.adapters.observation import _codex_delivery
 from once.procedures.workflows import WorkflowService
 from once.store import EventStore
 from once.store.evidence import utc_time
@@ -94,6 +96,53 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.recall("Fix validation")["state"], "matched")
         next_turn = self.hook("PostToolUse", turn="two", **check)
         self.assertNotEqual(next_turn["event_id"], observed["event_id"])
+
+    def test_tool_observation_failure_rolls_back_delivery_and_marks_evidence_gap(self):
+        request = self.hook("UserPromptSubmit", prompt="Fix validation")["event_id"]
+        with patch.object(WorkflowService, "observe", side_effect=RuntimeError("synthetic observation failure")):
+            failed = self.hook("PostToolUse", command="python3 -m unittest discover -s tests -q",
+                               response="Ran 2 tests in 0.001s\nOK")
+        self.assertEqual(failed, {"error": "unavailable"})
+        queue = EventQueue(self.store)
+        self.assertEqual(queue.pending_count("demo"), 0)
+        self.assertEqual(queue.unattributed_losses("demo"), 1)
+        with self.store.database.transaction() as connection:
+            count = connection.execute("SELECT count(*) FROM procedure_observations").fetchone()[0]
+        self.assertEqual(count, 0)
+        self.assertEqual(self.service.evidence(workspace=self.work, request_id=request)["error"], "unavailable_request")
+        self.hook("Stop")
+        self.assertEqual(self.service.list(workspace=self.work)["workflows"], [])
+
+    def test_tool_retry_completes_an_already_pending_delivery(self):
+        request = self.hook("UserPromptSubmit", prompt="Fix validation")["event_id"]
+        payload = {"cwd": str(self.work), "session_id": "a", "turn_id": "one", "hook_event_name": "PostToolUse",
+                   "tool_name": "Bash", "tool_use_id": "existing-check", "tool_input": {
+                       "command": "python3 -m unittest discover -s tests -q"},
+                   "tool_response": "Ran 2 tests in 0.001s\nOK"}
+        context = self.store.find_context(self.work)
+        original = capture_event(EventQueue(self.store), payload, context, delivery_id=_codex_delivery(payload, context.key))
+        self.assertEqual(original["state"], "queued")
+        retry = codex_observe(io.BytesIO(json.dumps(payload).encode()), self.data, self.work)
+        self.assertEqual(retry, {"state": "duplicate", "event_id": original["event_id"]})
+        evidence = self.service.evidence(workspace=self.work, request_id=request)
+        check, = evidence["observations"]
+        self.assertEqual(check["event_id"], original["event_id"])
+        self.assertEqual(check["result"], "reported_success")
+
+    def test_replayed_request_returns_the_existing_prepared_plan(self):
+        self.learn_topics("training", ["validation"])
+        opts = {"session": "replayed-prompt", "prompt": "Fix validation"}
+        first = self.hook("UserPromptSubmit", **opts)
+        retry = self.hook("UserPromptSubmit", **opts)
+        self.assertEqual(retry["state"], "duplicate")
+        self.assertEqual(retry["event_id"], first["event_id"])
+        original = json.loads(first["hook_context"].split("Data: ", 1)[1])
+        repeated = json.loads(retry["hook_context"].split("Data: ", 1)[1])
+        self.assertEqual(repeated["reuse_ticket"], original["reuse_ticket"])
+        different = self.hook("UserPromptSubmit", session=opts["session"], prompt="Explain the structure of README.md")
+        self.assertNotIn("hook_context", different)
+        self.hook("PostToolUse", session=opts["session"], command="cat source.py")
+        self.assertNotIn("hook_context", self.hook("UserPromptSubmit", **opts))
 
     def test_codex_offers_learning_after_first_verified_check_following_an_edit(self):
         request = self.hook("UserPromptSubmit", prompt="Fix validation")

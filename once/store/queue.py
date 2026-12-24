@@ -95,39 +95,43 @@ class EventQueue:
             return {"error": "invalid_context"}
         try:
             with self.store.database.transaction(write=True) as connection:
-                if not collection_allowed(connection, project_id, consent_version):
-                    return {"error": "not_authorized"}
-                if not valid_identifier(delivery_id) or not valid_minimal_event(event, project_id):
-                    return {"error": "invalid_event"}
-                normalized = json.dumps(event, separators=(",", ":"), sort_keys=True)
-                existing = recorded_result(connection, event)
-                if existing is not None:
-                    return existing
-                pending = connection.execute(
-                    "SELECT * FROM pending_events WHERE project_id = ? AND (event_id = ? OR delivery_id = ?)",
-                    (project_id, event["event_id"], delivery_id),
-                ).fetchone()
-                if pending is not None:
-                    if pending["normalized"] != normalized:
-                        _add_gap(connection, project_id, event["session_ref"], "event_conflict")
-                        return {"error": "event_conflict"}
-                    if pending["consent_version"] != consent_version:
-                        return {"error": "not_authorized"}
-                    return {"state": "duplicate", "event_id": event["event_id"]}
-
-                if self._pending_count(connection, project_id) >= self.capacity:
-                    _add_gap(connection, project_id, event["session_ref"], "queue_full")
-                    return {"error": "queue_full"}
-                connection.execute(
-                    """INSERT INTO pending_events
-                       (project_id, event_id, session_ref, delivery_id, consent_version, normalized, received_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                    (project_id, event["event_id"], event["session_ref"], delivery_id,
-                     consent_version, normalized, utc_now()),
-                )
-                return {"state": "queued", "event_id": event["event_id"]}
+                return self.enqueue_in_transaction(connection, event, project_id=project_id,
+                                                   consent_version=consent_version, delivery_id=delivery_id)
         except StoreUnavailable:
             return {"error": "unavailable"}
+
+    def enqueue_in_transaction(self, connection, event, *, project_id, consent_version, delivery_id):
+        if not collection_allowed(connection, project_id, consent_version):
+            return {"error": "not_authorized"}
+        if not valid_identifier(delivery_id) or not valid_minimal_event(event, project_id):
+            return {"error": "invalid_event"}
+        normalized = json.dumps(event, separators=(",", ":"), sort_keys=True)
+        existing = recorded_result(connection, event)
+        if existing is not None:
+            return existing
+        pending = connection.execute(
+            "SELECT * FROM pending_events WHERE project_id = ? AND (event_id = ? OR delivery_id = ?)",
+            (project_id, event["event_id"], delivery_id),
+        ).fetchone()
+        if pending is not None:
+            if pending["normalized"] != normalized:
+                _add_gap(connection, project_id, event["session_ref"], "event_conflict")
+                return {"error": "event_conflict"}
+            if pending["consent_version"] != consent_version:
+                return {"error": "not_authorized"}
+            return {"state": "duplicate", "event_id": event["event_id"]}
+
+        if self._pending_count(connection, project_id) >= self.capacity:
+            _add_gap(connection, project_id, event["session_ref"], "queue_full")
+            return {"error": "queue_full"}
+        connection.execute(
+            """INSERT INTO pending_events
+               (project_id, event_id, session_ref, delivery_id, consent_version, normalized, received_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (project_id, event["event_id"], event["session_ref"], delivery_id,
+             consent_version, normalized, utc_now()),
+        )
+        return {"state": "queued", "event_id": event["event_id"]}
 
     @staticmethod
     def _pending_count(connection, project_id: str) -> int:

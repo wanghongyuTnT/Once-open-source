@@ -228,3 +228,7 @@ With semantic matching enabled, a request can also match part of a compound topi
 ### Confirm a prepared plan
 
 When recall returns a complete, unambiguous workflow with a `reuse_ticket`, the host can confirm the prepared plan in one call after reviewing scope, user authorization and the listed preconditions. Submit the ticket, `approved: true`, and the checked preconditions to `workflow-reuse confirm` for the current request. The original `plan` command remains available for a reference-only result or changed files. Confirmation and the final verification still enforce the current project, revision and observed checks.
+
+### Retry a tool delivery or request
+
+A tool event and its local observation commit together. If observation fails, Once rolls back the delivery and records a gap when the local store permits it. A same-turn Codex request retry can recover the original prepared ticket before later tool events, when the current request still selects the same workflow. The host checks approval and preconditions before confirmation as usual.

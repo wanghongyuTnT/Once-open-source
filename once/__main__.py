@@ -30,6 +30,7 @@ from once.domain.events import HOSTS
 from once.bridge.execution import ExecutionService
 from once.bridge.reuse import ReuseService
 from once.evaluation.pilot import PilotExperiment, load_json
+from once.evaluation.personal_pilot import summarize as summarize_personal_pilot
 from once.evaluation.workflow_pilot import report as workflow_pilot_report
 from once.evaluation.workflow_pilot import prepare as prepare_workflow_pilot
 from once.evaluation.workflow_receipts import WorkflowReceipts
@@ -229,6 +230,9 @@ def _parser() -> argparse.ArgumentParser:
     workflow_record.add_argument("--samples", required=True)
     workflow_record.add_argument("--receipt-dir", required=True)
     workflow_record.add_argument("--run-id", required=True)
+    personal_report = commands.add_parser("personal-pilot-report", help="Summarize local installation and adoption observations")
+    personal_report.add_argument("--observations", required=True)
+    personal_report.add_argument("--workflow-report", help="A version-bound A/B/C workflow report for the same pilot")
     for name in ("pilot-prepare", "pilot-record", "pilot-report"):
         pilot = commands.add_parser(name)
         pilot.add_argument("--suite", required=True)
@@ -306,6 +310,14 @@ def _run_schedule(store, args):
 
 
 def _run(args) -> dict | list:
+    if args.command == "personal-pilot-report":
+        observations = load_json(args.observations)
+        if args.workflow_report:
+            workflow = load_json(args.workflow_report)
+            if type(workflow) is not dict:
+                raise ValueError("invalid_workflow_report")
+            return summarize_personal_pilot(observations, workflow=workflow)
+        return summarize_personal_pilot(observations)
     if args.command == "workflow-pilot-record":
         ledger = WorkflowReceipts(load_json(args.plan), load_json(args.samples), args.receipt_dir)
         return ledger.record(args.run_id, _read_json("invalid_observation"))

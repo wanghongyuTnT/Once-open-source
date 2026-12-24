@@ -181,13 +181,13 @@ class ProcedureService:
         boundary = connection.execute("""SELECT coalesce(max(sequence),0) FROM events WHERE project_id = ?
               AND session_ref = ? AND sequence < ? AND kind = 'checkpoint'""",
               (project, session, event["sequence"])).fetchone()[0]
-        requests = list(connection.execute("""SELECT sequence FROM events WHERE project_id = ? AND session_ref = ?
+        requests = list(connection.execute("""SELECT sequence, received_at FROM events WHERE project_id = ? AND session_ref = ?
                    AND sequence > ? AND sequence < ? AND kind = 'request'""",
                    (project, session, boundary, event["sequence"])))
         if len(requests) != 1:
             return
         if (connection.execute("SELECT 1 FROM capture_gaps WHERE project_id = ? AND session_ref = ?", (project, session)).fetchone()
-                or EventQueue(self.store).unattributed_losses(project, key_ref=policy.key_ref)):
+                or EventQueue(self.store).capture_loss(project, key_ref=policy.key_ref).blocks(requests[0]["received_at"])):
             return
         try:
             fingerprint = _fingerprint(policy, key)

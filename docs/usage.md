@@ -232,3 +232,20 @@ When recall returns a complete, unambiguous workflow with a `reuse_ticket`, the 
 ### Retry a tool delivery or request
 
 A tool event and its local observation commit together. If observation fails, Once rolls back the delivery and records a gap when the local store permits it. A same-turn Codex request retry can recover the original prepared ticket before later tool events, when the current request still selects the same workflow. The host checks approval and preconditions before confirmation as usual.
+
+### Review personal pilot evidence
+
+Use the [personal observations template](../examples/pilot/personal-observations-template.json) and record de-identified installation, task and observation dates. `observed_through` is the last day actually observed for that participant. A continued user needs a validated task from the second week. Record natural learning and independent checks in `learning`.
+
+Holdout records can include `scenario` (`feature`, `build`, or `bugfix`), `language` (`zh` or `en`), and `near_miss` (only for an expected silent case). Workflow observations can include `once_events` and `skill_invoked` to audit control isolation. The baseline and ordinary Skill arms require zero Once events. The completed ordinary Skill arm needs observed Skill invocation to count as checked. Older receipts remain readable.
+
+```bash
+python3 -m once workflow-pilot-report --plan plan.json --samples samples.json --receipt-dir receipts --costs workflow-costs.json > workflow-report.json
+python3 -m once personal-pilot-report --observations personal-observations.json --workflow-report workflow-report.json
+```
+
+Both input reports must use the same authorization reference and Once version. The summary keeps missing or synthetic measurements explicit. The organizer reviews the supporting observations and release criteria.
+
+### Resume after a transient capture error
+
+New anonymous loss counters track when the last loss occurred. Projects can learn again on a fresh, complete request after the error is resolved. Earlier incomplete observations stay blocked and legacy markers without a reliable boundary keep their conservative handling. Backup and restore preserve the loss boundary.

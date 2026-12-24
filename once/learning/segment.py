@@ -28,6 +28,7 @@ class _Segment:
     task_ref: str | None = None
     intent: str | None = None
     first_sequence: int = 0
+    received_at: str | None = None
     event_ids: list[str] = field(default_factory=list)
     evidence_ids: list[str] = field(default_factory=list)
     issues: set[str] = field(default_factory=set)
@@ -105,7 +106,7 @@ class _Segment:
 
 
 def segment_tasks(events: list[dict], evidence: list[dict], *, gaps: dict[str, set[str]],
-                  incomplete_history: bool = False, unattributed_gap: bool = False) -> list[dict]:
+                  incomplete_history: bool = False, capture_loss=None) -> list[dict]:
     by_event = {}
     for record in evidence:
         by_event.setdefault(record["event_id"], []).append(record)
@@ -139,7 +140,8 @@ def segment_tasks(events: list[dict], evidence: list[dict], *, gaps: dict[str, s
                 current.issues.add("missing_checkpoint")
             current = by_ref.get((session, requested_ref))
         if current is None:
-            current = _Segment(event["event_id"], session, first_sequence=event["sequence"])
+            current = _Segment(event["event_id"], session, first_sequence=event["sequence"],
+                               received_at=event.get("received_at"))
             segments.append(current)
         current.add(event, records)
         active[session] = current
@@ -149,7 +151,7 @@ def segment_tasks(events: list[dict], evidence: list[dict], *, gaps: dict[str, s
     result = []
     for segment in sorted(segments, key=lambda item: item.first_sequence):
         issues = set(gaps.get(segment.session_ref, ()))
-        if unattributed_gap:
+        if capture_loss is not None and capture_loss.blocks(segment.received_at):
             issues.add("unattributed_gap")
         result.append(segment.finish(session_gaps=issues, incomplete_history=incomplete_history))
     return result

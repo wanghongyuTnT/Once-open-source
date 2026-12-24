@@ -1,5 +1,7 @@
 """先最小化、再入队，以事务消费并记录采集缺口。"""
 
+from dataclasses import dataclass
+from datetime import datetime, timezone
 import json
 import os
 import stat
@@ -10,12 +12,50 @@ from once.store.events import collection_allowed, record_in_transaction, recorde
 
 
 _LOSS_LIMIT = 4096
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_TIMED_LOSS = b"T"
 
 
 def loss_name(project_id, key_ref=None):
     if not valid_identifier(project_id) or (key_ref is not None and not valid_identifier(key_ref)):
         raise ValueError("invalid_context")
     return project_id if key_ref is None else project_id + "." + key_ref
+
+
+def loss_names(project_id, key_ref):
+    names = (loss_name(project_id),)
+    return names if key_ref is None else (*names, loss_name(project_id, key_ref))
+
+
+def read_loss_marker(path):
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+            raise StoreUnavailable()
+        timed = os.read(descriptor, 1) == _TIMED_LOSS
+        return timed, os.fstat(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+@dataclass(frozen=True)
+class CaptureLoss:
+    count: int
+    latest_ns: int | None
+
+    def blocks(self, request_time):
+        """Keep older requests blocked while allowing fresh observations to recover."""
+        if not self.count:
+            return False
+        if self.latest_ns is None:
+            return True
+        try:
+            delta = datetime.fromisoformat(request_time) - _EPOCH
+        except (TypeError, ValueError, OverflowError):
+            return True
+        request_ns = ((delta.days * 86400 + delta.seconds) * 10**6 + delta.microseconds) * 1000
+        return request_ns <= self.latest_ns
 
 
 def _add_gap(connection, project_id: str, session_ref: str, reason: str) -> None:
@@ -53,8 +93,12 @@ class EventQueue:
                                  | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
             try:
                 info = os.fstat(descriptor)
-                if stat.S_ISREG(info.st_mode) and not info.st_mode & 0o077 and info.st_size < _LOSS_LIMIT:
-                    os.write(descriptor, b"1")
+                if stat.S_ISREG(info.st_mode) and not info.st_mode & 0o077:
+                    if info.st_size < _LOSS_LIMIT:
+                        os.write(descriptor, _TIMED_LOSS if key_ref is not None and info.st_size == 0 else b"1")
+                    else:
+                        # A full counter must still move the last-loss boundary.
+                        os.utime(descriptor, None)
             finally:
                 os.close(descriptor)
             if key_path is not None:
@@ -66,27 +110,39 @@ class EventQueue:
             pass
 
     def unattributed_losses(self, project_id: str, *, key_ref=None) -> int:
+        return self.capture_loss(project_id, key_ref=key_ref).count
+
+    def capture_loss(self, project_id: str, *, key_ref=None) -> CaptureLoss:
         if not valid_identifier(project_id):
-            return 0
+            return CaptureLoss(0, None)
         try:
             if self.loss_directory.is_symlink():
+                raise StoreUnavailable()
+            try:
+                directory = self.loss_directory.stat()
+            except FileNotFoundError:
+                return CaptureLoss(0, None)
+            if not stat.S_ISDIR(directory.st_mode) or directory.st_mode & 0o077:
                 raise StoreUnavailable()
             if key_ref is None:
                 policy = self.store.get_project(project_id)
                 key_ref = policy.key_ref if policy is not None else None
-            names = [loss_name(project_id)]
-            if key_ref is not None:
-                names.append(loss_name(project_id, key_ref))
             count = 0
+            latest_ns = None
+            legacy = False
+            names = loss_names(project_id, key_ref)
             for name in names:
                 try:
-                    info = (self.loss_directory / name).lstat()
+                    timed, info = read_loss_marker(self.loss_directory / name)
                 except FileNotFoundError:
                     continue
-                if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
-                    raise StoreUnavailable()
                 count += min(info.st_size, _LOSS_LIMIT)
-            return min(count, _LOSS_LIMIT)
+                if info.st_size:
+                    if timed and key_ref is not None and name == names[-1]:
+                        latest_ns = info.st_mtime_ns
+                    else:
+                        legacy = True
+            return CaptureLoss(min(count, _LOSS_LIMIT), None if legacy else latest_ns)
         except OSError:
             raise StoreUnavailable() from None
 

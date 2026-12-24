@@ -5,12 +5,11 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
-import stat
 
 from once.store.database import SCHEMA_VERSION, StoreUnavailable
 from once.store.events import EventStore, utc_now
 from once.store.keys import ProjectKeys
-from once.store.queue import loss_name
+from once.store.queue import _LOSS_LIMIT, _TIMED_LOSS, loss_names, read_loss_marker
 
 
 def _private_file(path, content=b""):
@@ -27,14 +26,17 @@ def _copy_losses(source, target, projects):
         raise StoreUnavailable()
     (target / "capture-losses").mkdir(mode=0o700)
     for project, key_ref in projects:
-        for name in (loss_name(project), loss_name(project, key_ref)):
+        for name in loss_names(project, key_ref):
             try:
-                info = (directory / name).lstat()
+                timed, info = read_loss_marker(directory / name)
             except FileNotFoundError:
                 continue
-            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
-                raise StoreUnavailable()
-            _private_file(target / "capture-losses" / name, b"1" * min(info.st_size, 4096))
+            content = b"1" * min(info.st_size, _LOSS_LIMIT)
+            if timed and content:
+                content = _TIMED_LOSS + content[1:]
+            destination = target / "capture-losses" / name
+            _private_file(destination, content)
+            os.utime(destination, ns=(info.st_atime_ns, info.st_mtime_ns))
 
 
 def _snapshot(directory, destination, *, restore=False):

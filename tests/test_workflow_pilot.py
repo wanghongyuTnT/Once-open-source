@@ -12,6 +12,29 @@ from tools.probe_workflows import _run_pilot_turn
 
 
 class WorkflowPilotTest(unittest.TestCase):
+    def test_report_preserves_release_cohort_binding_and_rejects_control_contamination(self):
+        samples = self.samples | {
+            "arms": ["baseline", "skill", "once"], "once_version": "0.23.8",
+            "controls": self.three_arm_controls(),
+        }
+        plan = prepare(samples)
+        run = next(row for row in plan["runs"] if row["arm"] == "baseline")
+        observation = {"suggestion": "relevant", "task_passed": True, "wall_seconds": 1,
+                       "human_minutes": None, "cost": None, "acceptance_ref": "fixture-check",
+                       "once_events": 1, "skill_invoked": False}
+        with TemporaryDirectory() as directory:
+            ledger = WorkflowReceipts(plan, samples, Path(directory) / "receipts")
+            with self.assertRaisesRegex(ValueError, "control_contamination"):
+                ledger.record(run["run_id"], observation)
+            observation["once_events"] = 0
+            observation["suggestion"] = "none"
+            self.assertEqual(ledger.record(run["run_id"], observation)["state"], "recorded")
+            result = ledger.report()
+            self.assertNotIn("authorization_ref", result)
+            self.assertEqual(len(result["cohort_digest"]), 64)
+            self.assertEqual(result["control_evidence"]["checked"], 1)
+            self.assertEqual(result["control_evidence"]["missing"], len(plan["runs"]) - 1)
+
     def test_three_arm_plan_retains_legacy_pair_and_measures_skill_and_precision(self):
         samples = self.samples | {
             "arms": ["baseline", "skill", "once"],

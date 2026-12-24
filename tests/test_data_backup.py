@@ -17,7 +17,10 @@ class DataBackupTest(unittest.TestCase):
             store = EventStore(data)
             policy = store.authorize_project("demo", workspace, mode="evidence", daily=True)
             key = store.keys.read(policy.key_ref)
-            EventQueue(store).note_unattributed_loss("demo", key_ref=policy.key_ref)
+            queue = EventQueue(store)
+            queue.note_unattributed_loss("demo", key_ref=policy.key_ref)
+            loss = queue.capture_loss("demo", key_ref=policy.key_ref)
+            self.assertIsNotNone(loss.latest_ns)
             before = store.project_status(workspace)
             backup = root / "snapshot"
             restored = root / "restored"
@@ -27,6 +30,7 @@ class DataBackupTest(unittest.TestCase):
             self.assertTrue(copy.project_status(workspace)["paused"])
             self.assertEqual(copy.keys.read(policy.key_ref), key)
             self.assertEqual(EventQueue(copy).unattributed_losses("demo", key_ref=policy.key_ref), 1)
+            self.assertEqual(EventQueue(copy).capture_loss("demo", key_ref=policy.key_ref), loss)
             self.assertEqual(store.project_status(workspace), before)
             self.assertIsNone(copy.find_context(workspace))
             self.assertEqual(restore_data(backup, data)["error"], "output_exists")

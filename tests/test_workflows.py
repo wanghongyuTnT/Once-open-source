@@ -113,6 +113,22 @@ class WorkflowTest(unittest.TestCase):
         self.hook("Stop")
         self.assertEqual(self.service.list(workspace=self.work)["workflows"], [])
 
+        # Once a fresh request is durably captured, later complete evidence can learn.
+        self.learn_topics("recovered-session", ["validation"])
+        self.assertEqual(self.recall("Fix validation")["state"], "matched")
+        self.assertEqual(queue.unattributed_losses("demo"), 1)
+
+    def test_legacy_loss_marker_without_a_reliable_boundary_stays_conservative(self):
+        queue = EventQueue(self.store)
+        queue.loss_directory.mkdir(mode=0o700)
+        marker = queue.loss_directory / "demo"
+        marker.write_bytes(b"1")
+        marker.chmod(0o600)
+        request, proposal, opts = self.observe(session="legacy-gap")
+        self.assertEqual(self.submit(request, proposal)["error"], "unavailable_request")
+        self.hook("Stop", **opts)
+        self.assertEqual(self.recall("Fix validation")["state"], "no_match")
+
     def test_tool_retry_completes_an_already_pending_delivery(self):
         request = self.hook("UserPromptSubmit", prompt="Fix validation")["event_id"]
         payload = {"cwd": str(self.work), "session_id": "a", "turn_id": "one", "hook_event_name": "PostToolUse",

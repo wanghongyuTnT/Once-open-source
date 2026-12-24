@@ -224,7 +224,7 @@ class DailyService:
         if (watch["consent_version"] != policy.consent_version or watch["turn_ref"] != _native_turn(payload, event, key)
                 or watch["started_at"] < timestamp(now - WATCH_TTL) or payload.get("stop_hook_active") is True):
             return None
-        start = connection.execute("SELECT sequence FROM events WHERE project_id = ? AND event_id = ?",
+        start = connection.execute("SELECT sequence, received_at FROM events WHERE project_id = ? AND event_id = ?",
                                    (project, watch["request_event_id"])).fetchone()
         if start is None or start["sequence"] >= event["sequence"]:
             return None
@@ -236,7 +236,7 @@ class DailyService:
             return None
         if (connection.execute("SELECT 1 FROM capture_gaps WHERE project_id = ? AND session_ref = ? LIMIT 1",
                                (project, watch["session_ref"])).fetchone()
-                or self.queue.unattributed_losses(project, key_ref=policy.key_ref)):
+                or self.queue.capture_loss(project, key_ref=policy.key_ref).blocks(start["received_at"])):
             return None
         try:
             after = read_snapshot(Path(policy.scope)).document

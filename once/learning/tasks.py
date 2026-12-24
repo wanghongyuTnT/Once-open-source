@@ -45,8 +45,8 @@ class TaskRepository:
         incomplete_history = connection.execute(
             "SELECT 1 FROM history_imports WHERE project_id = ? AND incomplete = 1 LIMIT 1", (project_id,),
         ).fetchone() is not None
-        projections = segment_tasks(events, evidence, gaps=gaps, incomplete_history=incomplete_history,
-                                    unattributed_gap=EventQueue(self.store).unattributed_losses(project_id, key_ref=policy.key_ref) > 0)
+        loss = EventQueue(self.store).capture_loss(project_id, key_ref=policy.key_ref)
+        projections = segment_tasks(events, evidence, gaps=gaps, incomplete_history=incomplete_history, capture_loss=loss)
         return self._save(connection, project_id, projections)
 
     @staticmethod

@@ -1,5 +1,6 @@
 """Compare workflow trial arms from explicitly supplied, minimized receipts."""
 
+from collections import Counter
 import re
 from statistics import median
 
@@ -14,9 +15,12 @@ THREE_ARMS = ("baseline", "skill", "once")
 MEASURES = ("wall_seconds", "human_minutes", "cost")
 COUNTS = ("interventions", "input_tokens", "output_tokens")
 OBSERVATION_FIELDS = {"suggestion", "task_passed", *MEASURES}
-OPTIONAL_OBSERVATIONS = {"execution", "acceptance_ref", *COUNTS}
+OPTIONAL_OBSERVATIONS = {"execution", "acceptance_ref", "once_events", "skill_invoked", *COUNTS}
 EXECUTIONS = ("completed", "timeout", "host_error")
 MAX_REPETITIONS = 10
+HOLDOUT_SCENARIOS = ("feature", "build", "bugfix")
+HOLDOUT_LANGUAGES = ("zh", "en")
+HOLDOUT_LABELS = {"scenario", "language", "near_miss"}
 
 
 def _arms(document):
@@ -56,9 +60,15 @@ def prepare(samples, *, repetitions=1):
         if type(rows) is not list or not 1 <= len(rows) <= 200:
             raise ValueError("invalid_samples")
         for row in rows:
-            if (type(row) is not dict or set(row) != expected_fields or not valid_identifier(row["id"])
+            allowed_fields = expected_fields | HOLDOUT_LABELS if split == "holdout" else expected_fields
+            if (type(row) is not dict or not expected_fields <= set(row) <= allowed_fields or not valid_identifier(row["id"])
                     or row["id"] in ids or not valid_identifier(row["family"]) or not _valid_date(row["date"])):
                 raise ValueError("invalid_samples")
+            labels = row.keys() & HOLDOUT_LABELS
+            if labels and (labels != HOLDOUT_LABELS or row["scenario"] not in HOLDOUT_SCENARIOS
+                           or row["language"] not in HOLDOUT_LANGUAGES or type(row["near_miss"]) is not bool
+                           or (row["near_miss"] and row["expected"] != "silent")):
+                raise ValueError("invalid_holdout_labels")
             ids.add(row["id"])
     training, holdout = samples["training"], samples["holdout"]
     if ({row["family"] for row in training} & {row["family"] for row in holdout}
@@ -130,6 +140,12 @@ def _receipt(row, cases, *, arms=ARMS):
         raise ValueError("invalid_receipt")
     if arms == THREE_ARMS and execution == "completed" and row["task_passed"] is not None and not row.get("acceptance_ref"):
         raise ValueError("acceptance_reference_required")
+    events, skill = row.get("once_events"), row.get("skill_invoked")
+    if ((events is not None and not nonnegative(events, count=True))
+            or (skill is not None and type(skill) is not bool)):
+        raise ValueError("invalid_receipt")
+    if (row["arm"] != "once" and events) or (row["arm"] != "skill" and skill is True):
+        raise ValueError("control_contamination")
     controls = row["controls"]
     control_fields = {"host_version", "model", "permissions"}
     if arms == THREE_ARMS:
@@ -274,11 +290,28 @@ def report(suite, receipts, *, plan=None, samples=None, costs=None):
         hosts[host] = comparison
     unique_holdouts = {kind: sum(expected == kind and attempt == 1 for (_, attempt), expected in cases.items())
                        for kind in ("match", "silent")}
+    labeled = [row for row in samples["holdout"] if HOLDOUT_LABELS <= row.keys()] if assignments is not None else []
+    coverage = {"labeled": len(labeled), "scenarios": sorted({row["scenario"] for row in labeled}),
+                "languages": sorted({row["language"] for row in labeled}),
+                "near_miss_negatives": sum(row["near_miss"] for row in labeled)}
     metadata = {"once_version": suite["once_version"]} if arms == THREE_ARMS else {}
+    control_checked = Counter()
+    for (host, _, arm), row in lookup.items():
+        events, skill = row.get("once_events"), row.get("skill_invoked")
+        if events is None or skill is None:
+            continue
+        if row["execution"] == "completed" and ((arm == "once" and not events) or (arm == "skill" and not skill)):
+            continue
+        control_checked[host, arm] += 1
+    checked = sum(control_checked.values())
     return metadata | {"schema_version": 1, "suite_digest": digest(suite), "source": suite["source"],
+            "cohort_digest": digest([suite["authorization_ref"], suite.get("once_version")]),
             "state": "complete" if len(lookup) == planned else "incomplete",
             "recorded": len(lookup), "planned": planned, "cost_currency": "USD", "hosts": hosts,
+            "control_evidence": {"checked": checked, "missing": planned - checked,
+                                 "by_host": {host: {arm: control_checked[host, arm] for arm in arms} for host in HOSTS}},
             "unique_holdouts": unique_holdouts,
+            "holdout_coverage": coverage,
             "plan_digest": digest(plan) if assignments is not None else None,
             "missing_run_ids": ([row["run_id"] for row in plan["runs"]
                                  if (row["controls"]["host"], (row["case_id"], row["attempt"]), row["arm"]) not in lookup]

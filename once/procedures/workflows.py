@@ -387,7 +387,7 @@ class WorkflowService:
         return watch
 
     def _complete_source(self, connection, policy, watch, *, checkpoint=None):
-        start = connection.execute("SELECT sequence FROM events WHERE project_id = ? AND event_id = ? AND source = 'live'",
+        start = connection.execute("SELECT sequence, received_at FROM events WHERE project_id = ? AND event_id = ? AND source = 'live'",
                                    (policy.project_id, watch["request_id"])).fetchone()
         if start is None or checkpoint is not None and start["sequence"] >= checkpoint:
             return False
@@ -405,7 +405,7 @@ class WorkflowService:
                 and [row["event_id"] for row in intervening] == [row["event_id"] for row in rows]
                 and not connection.execute("SELECT 1 FROM capture_gaps WHERE project_id = ? AND session_ref = ?",
                                            (policy.project_id, watch["session_ref"])).fetchone()
-                and not self.queue.unattributed_losses(policy.project_id, key_ref=policy.key_ref))
+                and not self.queue.capture_loss(policy.project_id, key_ref=policy.key_ref).blocks(start["received_at"]))
 
     def reuse(self, *, workspace, request_id, action, body=None, now=None):
         if action not in ("plan", "confirm", "verify", "cancel", "status"):

@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "source": "synthetic",
+  "once_version": "0.23.8",
+  "as_of": "2026-01-01",
+  "authorization_ref": null,
+  "supported": [
+    {"host": "codex", "platform": "macos"},
+    {"host": "claude-code", "platform": "macos"}
+  ],
+  "participants": [
+    {"id": "person-01", "started_on": "2026-01-01", "observed_through": "2026-01-01", "week2_eligible": null, "continued": null}
+  ],
+  "installs": [
+    {"id": "install-01", "participant": "person-01", "host": "codex", "platform": "macos", "passed": true, "assisted": false, "active_minutes": 3, "wall_minutes": 5, "acceptance_ref": "example-install"}
+  ],
+  "tasks": [
+    {"id": "task-01", "participant": "person-01", "host": "codex", "date": "2026-01-01", "acceptance_ref": "example-task"}
+  ],
+  "learning": [
+    {"id": "learning-01", "participant": "person-01", "host": "codex", "date": "2026-01-01", "natural": true, "learned": true, "acceptance_ref": "example-learning"}
+  ],
+  "open_release_blockers": null
+}

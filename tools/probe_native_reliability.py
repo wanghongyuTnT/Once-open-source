@@ -120,9 +120,11 @@ def probe(store, turn, log, repetitions):
             "checks": {"storage_failure": True, "session_recovery": True, "hook_timeout": True}}
 
 
-def run(root, repetitions):
+def run(root, repetitions, *, selected_host=None):
     results = {}
     for host, handler in (("codex", MockResponses), ("claude-code", MessagesFixture)):
+        if selected_host is not None and host != selected_host:
+            continue
         host_root = root / host
         host_root.mkdir()
         with server(handler) as model:
@@ -161,10 +163,12 @@ def run(root, repetitions):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--turns", type=int, default=34, choices=range(1, 101), metavar="1–100")
+    parser.add_argument("--host", choices=("codex", "claude-code"), help="Run only the selected native CLI")
     args = parser.parse_args()
-    if not all(shutil.which(host) for host in ("codex", "claude")):
-        parser.error("Codex CLI and Claude Code are required")
+    for host, binary in (("codex", "codex"), ("claude-code", "claude")):
+        if args.host in (None, host) and not shutil.which(binary):
+            parser.error(f"{host} CLI is required")
     if sys.platform != "darwin" and not linux_container_isolated():
         parser.error("Use macOS or a disposable Linux Docker container with --network none")
     with tempfile.TemporaryDirectory(prefix="once-native-reliability-") as tmp:
-        print(json.dumps(run(Path(tmp).resolve(), args.turns), indent=2))
+        print(json.dumps(run(Path(tmp).resolve(), args.turns, selected_host=args.host), indent=2))

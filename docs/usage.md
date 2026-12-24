@@ -209,6 +209,8 @@ Eligibility can report `available`, `paused`, `expired`, `configuration_changed`
 
 Ask “Why has Once not learned anything?” or “Once 学习是否正常？” in the host. Its Skill can run `project-health --workspace <root>`. The read-only result reports active, paused, daily-disabled or metadata-only collection; event and workflow counts; capture gaps and loss markers; the 64-workflow capacity; and old data eligible for the default 30-day maintenance policy. `doctor` includes the same health result.
 
+When Once is active and has yet to record a live Hook, the report can show `awaiting_first_hook`. Review Hook trust in the selected host and verify that the plugin and project use the same data directory. After an ordinary task, compare the selected host’s `live_events_by_host` count. The counts cover locally recorded live events. Imported history and queued events are reported separately.
+
 A healthy report means no listed data issues were detected. It does not assert successful learning or current task correctness. Incomplete historical sessions retain their evidence gaps. Check hook trust and directory access when capture is incomplete. Review and explicitly remove unwanted workflows when capacity is reached; explicitly run retention-prune after reviewing retention needs. Diagnostics never clear gaps, delete data or change project authorization.
 
 ### Tool retries and workflow corrections
@@ -247,9 +249,13 @@ python3 -m once personal-pilot-report --observations personal-observations.json 
   --workflow-report workflow-report.json --release-evidence release-evidence.json
 ```
 
+To reproduce first capture, learning, reuse and revoked-directory isolation in Claude Code with a local model fixture, run `python3 -B tools/probe_workflows.py --claude-only` on macOS.
+
 Use a path that has yet to be created for an empty receipt ledger. The first `workflow-pilot-record` creates the private directory and binds it to the plan.
 
 The optional release evidence file adds privacy checks and reliability measurements per supported host and platform. Use `null` for observations still pending and a de-identified reference for executed checks. Use `native` for timings from Hooks actually launched by the host and `synthetic` for direct invocations of generated scripts. Run `python3 -B tools/probe_native_reliability.py` for the native probe with local model fixtures. On Linux, run in a disposable Docker container with `--network none`, no host credentials or personal mounts, and both CLIs preinstalled. [Release evidence template](../examples/pilot/release-evidence-template.json)
+
+Assign a distinct `acceptance_ref` to each installation receipt and each real task receipt. Use the same receipt reference when correcting or reclassifying an existing observation.
 
 All inputs must use the same authorization reference and Once version. Near-duplicate holdout tasks use the same `family`. The report counts each family once toward the required independent sample count when all its cases have the same expected outcome. For older reports, regenerate the summary from the original plan and receipts. The report keeps missing or synthetic measurements explicit and returns `review_required` when every measured target is met.
 

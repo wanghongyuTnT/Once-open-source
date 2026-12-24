@@ -64,6 +64,38 @@ class PluginLifecycleTest(unittest.TestCase):
         store.revoke_project("child")
         self.assertEqual(project_health(store, child), {"error": "not_authorized"})
 
+    def test_health_distinguishes_empty_and_cross_host_live_capture(self):
+        workspace = self.root / "project"
+        workspace.mkdir()
+        store = EventStore(self.data)
+        policy = store.authorize_project("demo", workspace, mode="evidence", daily=True)
+        report = project_health(store, workspace)
+        self.assertIn("awaiting_first_hook", report["issues"])
+        self.assertEqual(report["live_events_by_host"], {"codex": 0, "claude-code": 0})
+
+        event = {"schema_version": 1, "project_id": "demo", "host": "codex", "kind": "request",
+                 "event_id": "a" * 64, "session_ref": "b" * 64, "tool": None, "status": "observed"}
+        self.assertEqual(store.record_event(event, project_id="demo", consent_version=policy.consent_version,
+                                            source="history")["state"], "recorded")
+        self.assertIn("awaiting_first_hook", project_health(store, workspace)["issues"])
+        live_event = event | {"event_id": "c" * 64, "host": "claude-code"}
+        queue = EventQueue(store)
+        self.assertEqual(queue.enqueue(live_event, project_id="demo", consent_version=policy.consent_version,
+                                       delivery_id="fixture")["state"], "queued")
+        self.assertNotIn("awaiting_first_hook", project_health(store, workspace)["issues"])
+        self.assertEqual(queue.drain()["recorded"], 1)
+        report = project_health(store, workspace)
+        self.assertNotIn("awaiting_first_hook", report["issues"])
+        self.assertEqual(report["live_events_by_host"], {"codex": 0, "claude-code": 1})
+
+    def test_inactive_collection_does_not_wait_for_first_hook(self):
+        store = EventStore(self.data)
+        store.authorize_project("demo", self.root, mode="evidence")
+        self.assertNotIn("awaiting_first_hook", project_health(store, self.root)["issues"])
+        store.authorize_project("demo", self.root, mode="evidence", daily=True)
+        store.pause_project("demo")
+        self.assertNotIn("awaiting_first_hook", project_health(store, self.root)["issues"])
+
     def test_repeat_install_and_absent_uninstall_do_not_mutate_host(self):
         source = self.bundle / "codex"
         version = json.loads((self.bundle / "install.json").read_text())["version"]

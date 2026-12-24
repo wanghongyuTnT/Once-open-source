@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+from once.domain.events import HOSTS
 from once.procedures.workflows import MAX_WORKFLOWS, MEMORY_TTL
 from once.store.database import StoreUnavailable
 from once.store.events import workspace_policy
@@ -19,9 +20,17 @@ def project_health(store, workspace, *, now=None):
                 return {"error": "not_authorized"}
             store.keys.read(policy.key_ref)
             project = policy.project_id
-            counts = {table: connection.execute(f"SELECT count(*) FROM {table} WHERE project_id = ?",
-                                                (project,)).fetchone()[0]
-                      for table in ("events", "pending_events", "workflows", "procedures")}
+            event_counts = connection.execute(
+                "SELECT host, source, count(*) AS count FROM events WHERE project_id = ? GROUP BY host, source",
+                (project,)).fetchall()
+            live = dict.fromkeys(HOSTS, 0)
+            for row in event_counts:
+                if row["source"] == "live" and row["host"] in live:
+                    live[row["host"]] = row["count"]
+            counts = {"events": sum(row["count"] for row in event_counts)}
+            counts.update({table: connection.execute(f"SELECT count(*) FROM {table} WHERE project_id = ?",
+                                                     (project,)).fetchone()[0]
+                           for table in ("pending_events", "workflows", "procedures")})
             gaps = connection.execute("SELECT coalesce(sum(count),0) FROM capture_gaps WHERE project_id = ?",
                                       (project,)).fetchone()[0]
             loss = EventQueue(store).capture_loss(project, key_ref=policy.key_ref)
@@ -51,8 +60,12 @@ def project_health(store, workspace, *, now=None):
                 collection = "daily_disabled"
             elif policy.mode != "evidence":
                 collection = "metadata_only"
+            if collection == "active" and not any(live.values()) and not counts["pending_events"]:
+                issues.append("awaiting_first_hook")
+                actions.append("Restart the selected host, review Hook trust and run an ordinary task in the authorized project. "
+                               "Check that the host and project use the same Once data directory.")
             return {"state": "attention_required" if issues else "healthy", "collection": collection,
-                    "counts": counts, "capture_gaps": gaps, "unattributed_losses": loss.count,
+                    "counts": counts, "live_events_by_host": live, "capture_gaps": gaps, "unattributed_losses": loss.count,
                     "retention": {"days": 30, "old_events": retention, "expired_workflows": expired},
                     "workflow_limit": MAX_WORKFLOWS, "issues": issues, "suggested_actions": actions}
     except (StoreUnavailable, OSError, ValueError, RuntimeError):

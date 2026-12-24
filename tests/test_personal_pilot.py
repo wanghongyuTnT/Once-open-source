@@ -194,3 +194,11 @@ class PersonalPilotTest(unittest.TestCase):
             change(sample)
             with self.assertRaises(ValueError):
                 summarize(sample)
+
+    def test_renamed_observations_cannot_reuse_an_install_or_task_receipt(self):
+        for field, error in (("installs", "duplicate_install_acceptance"), ("tasks", "duplicate_task_acceptance")):
+            with self.subTest(field=field):
+                sample = cohort()
+                sample[field][1]["acceptance_ref"] = sample[field][0]["acceptance_ref"]
+                with self.assertRaisesRegex(ValueError, error):
+                    summarize(sample)

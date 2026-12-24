@@ -209,6 +209,7 @@ def _onboarding(document, participants, supported):
     installs = _rows(document, "installs", {"id", "participant", "host", "platform", "passed", "assisted",
                                            "active_minutes", "wall_minutes", "acceptance_ref"}, 2000)
     seen, independent, covered = set(), set(), set()
+    acceptance_refs = set()
     passed = 0
     active_minutes = []
     for row in installs:
@@ -225,7 +226,10 @@ def _onboarding(document, participants, supported):
         identity = person, host, platform
         if identity in independent:
             raise ValueError("duplicate_install")
+        if row["acceptance_ref"] in acceptance_refs:
+            raise ValueError("duplicate_install_acceptance")
         independent.add(identity)
+        acceptance_refs.add(row["acceptance_ref"])
         covered.add((host, platform))
         if row["passed"] and not row["assisted"]:
             passed += 1
@@ -244,6 +248,7 @@ def _onboarding(document, participants, supported):
 def _adoption(document, participants):
     tasks = _rows(document, "tasks", {"id", "participant", "host", "date", "acceptance_ref"}, 20000)
     counts, seen, week2_users = Counter(), set(), set()
+    acceptance_refs = set()
     for row in tasks:
         _record_id(row, seen)
         person = row["participant"]
@@ -253,6 +258,9 @@ def _adoption(document, participants):
         logged = _date(row["date"])
         if not started <= logged <= ended:
             raise ValueError("invalid_tasks")
+        if row["acceptance_ref"] in acceptance_refs:
+            raise ValueError("duplicate_task_acceptance")
+        acceptance_refs.add(row["acceptance_ref"])
         if 7 <= (logged - started).days <= 13:
             week2_users.add(person)
         counts[row["host"]] += 1

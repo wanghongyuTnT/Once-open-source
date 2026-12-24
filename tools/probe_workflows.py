@@ -14,7 +14,11 @@ sys.path.insert(0, str(ROOT))
 
 from once.procedures.workflows import WorkflowService
 from once.evaluation.workflow_pilot import MAX_REPETITIONS, report
+from once.adapters.installation import build_daily_bundle
+from once.adapters.lifecycle import NativePlugin
 from once.store import EventStore
+from once.store.health import project_health
+from tools.probe_claude import ClaudeProbe
 from tools.probe_daily import (DailyClaudeFixture, DailyCodexFixture, claude_turn, codex_turn,
                                command, install_hosts, server, strings)
 
@@ -173,10 +177,7 @@ def pilot_task(model, workflow_id, active):
                 expected="OK", learn=False, use_memory=use_memory)
 
 
-def trained_workspace(root, codex_model, claude_model):
-    data, work = root / "data", root / "workspace"
-    data.mkdir(mode=0o700)
-    work.mkdir()
+def write_validation_fixture(work):
     (work / "tests").mkdir()
     fields = ("name", "region", "label", "title")
     (work / "validation.py").write_text("\n".join(f"def normalize_{field}(value):\n    return value\n" for field in fields))
@@ -187,6 +188,13 @@ def trained_workspace(root, codex_model, claude_model):
         "        for field in ('name', 'region', 'label', 'title'):\n"
         "            function = getattr(validation, 'normalize_' + field)\n"
         "            self.assertEqual(function(function(' A ')), function(' A '))\n")
+
+
+def trained_workspace(root, codex_model, claude_model):
+    data, work = root / "data", root / "workspace"
+    data.mkdir(mode=0o700)
+    work.mkdir()
+    write_validation_fixture(work)
     codex, claude, codex_plugin, claude_plugin = install_hosts(root, data, work, codex_model, claude_model)
     codex.env["ONCE_LOCAL_SEMANTIC_RECALL"] = "1"
     claude.env["ONCE_LOCAL_SEMANTIC_RECALL"] = "1"
@@ -203,6 +211,52 @@ def trained_workspace(root, codex_model, claude_model):
     assert initial["steps"][-1]["result"] == "reported_success"
     assert len(initial["steps"]) == 3 and "return value.strip()" in (work / "validation.py").read_text()
     return codex, claude, work, service, initial
+
+
+def claude_only(root, model):
+    host = ClaudeProbe(root, model)
+    work = host.workspace
+    write_validation_fixture(work)
+    store = EventStore(host.data)
+    store.authorize_project("demo", work, mode="evidence", daily=True)
+    host.env.pop("ONCE_DATA_DIR", None)
+    bundle = build_daily_bundle(root / "bundle", host.data)
+    manager = NativePlugin("claude-code", "once-local", lambda *args: host.run(list(args), work))
+    assert manager.install(bundle)["state"] == "installed"
+    try:
+        inventory = json.loads(host.run(["plugin", "list", "--json"], work))
+        host.plugin = Path(next(row["installPath"] for row in inventory if row["id"] == "once@once-local"))
+        model.plugin_path, model.workspace = host.plugin, work
+        assert "awaiting_first_hook" in project_health(store, work)["issues"]
+        claude_turn(host, model, work, "Fix validation of names by trimming extra whitespace.",
+                    factory=lambda _: task(model, field="normalize_name", expression="value.strip()",
+                                           value=" a ", expected="a", learn=True))
+        service = WorkflowService(store)
+        saved = service.list(workspace=work)["workflows"]
+        assert len(saved) == 1 and saved[0]["source_host"] == "claude-code"
+        first = project_health(store, work)
+        assert first["live_events_by_host"]["claude-code"] > 0 and "awaiting_first_hook" not in first["issues"]
+        claude_turn(host, model, work, "Fix validation of labels by converting to uppercase.",
+                    factory=lambda _: task(model, field="normalize_label", expression="value.upper()",
+                                           value="ok", expected="OK", learn=False, use_memory=True))
+        feedback = service.feedback(workspace=work)["feedback"]
+        assert len(feedback) == 1 and feedback[0]["outcome"] == "passed"
+        source = (work / "validation.py").read_bytes()
+        claude_turn(host, model, work, "Explain how label validation works.")
+        assert model.workflow_packet is None and (work / "validation.py").read_bytes() == source
+        child = work / "revoked"
+        child.mkdir()
+        store.authorize_project("revoked", child)
+        store.revoke_project("revoked")
+        before = len(store.list_events("demo"))
+        claude_turn(host, model, child, "Fix validation of labels in this directory.")
+        assert model.workflow_packet is None and len(store.list_events("demo")) == before
+        return {"host": host.run(["--version"], work).strip(), "model": "loopback_fixture",
+                "training_live_events": first["live_events_by_host"]["claude-code"],
+                "learned": True, "holdout_reused": True, "informational_prompt_silent": True,
+                "revoked_child_events": 0}
+    finally:
+        assert manager.uninstall()["state"] == "uninstalled"
 
 
 def run(root, codex_model, claude_model):
@@ -317,13 +371,20 @@ def paired_pilot(root, codex_model, claude_model, repetitions=1):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--paired-pilot", action="store_true", help="Run an isolated paired synthetic pilot")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--paired-pilot", action="store_true", help="Run an isolated paired synthetic pilot")
+    modes.add_argument("--claude-only", action="store_true", help="Run Claude Code learning and reuse without Codex")
     parser.add_argument("--repetitions", type=int, choices=range(1, MAX_REPETITIONS + 1))
     arguments = parser.parse_args()
     if arguments.repetitions is not None and not arguments.paired_pilot:
         parser.error("--repetitions requires --paired-pilot")
     with tempfile.TemporaryDirectory(prefix="once-workflow-probe-") as temporary:
-        with server(WorkflowCodexFixture) as codex_model, server(WorkflowClaudeFixture) as claude_model:
-            context = (Path(temporary).resolve(), codex_model, claude_model)
-            result = paired_pilot(*context, repetitions=arguments.repetitions or 1) if arguments.paired_pilot else run(*context)
+        root = Path(temporary).resolve()
+        with server(WorkflowClaudeFixture) as claude_model:
+            if arguments.claude_only:
+                result = claude_only(root, claude_model)
+            else:
+                with server(WorkflowCodexFixture) as codex_model:
+                    context = (root, codex_model, claude_model)
+                    result = paired_pilot(*context, repetitions=arguments.repetitions or 1) if arguments.paired_pilot else run(*context)
             print(json.dumps(result, indent=2))

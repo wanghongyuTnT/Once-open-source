@@ -44,7 +44,8 @@ class DailyInstallationTest(unittest.TestCase):
         for plugin in (self.codex, self.claude):
             health = self.call(plugin, "project-health")
             self.assertEqual(health["collection"], "active")
-            self.assertEqual(health["issues"], [])
+            self.assertEqual(health["issues"], ["awaiting_first_hook"])
+            self.assertEqual(health["live_events_by_host"], {"codex": 0, "claude-code": 0})
         current = self.call(self.claude, "project-status")
         self.assertEqual(current["project_id"], enabled["project_id"])
         self.assertTrue(current["daily"])

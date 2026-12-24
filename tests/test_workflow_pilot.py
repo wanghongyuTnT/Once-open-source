@@ -12,6 +12,20 @@ from tools.probe_workflows import _run_pilot_turn
 
 
 class WorkflowPilotTest(unittest.TestCase):
+    def test_related_holdouts_do_not_inflate_independent_sample_counts(self):
+        samples = self.samples | {
+            "holdout": [
+                {"id": "positive-a", "family": "shared", "date": "2026-01-04", "expected": "match"},
+                {"id": "positive-b", "family": "shared", "date": "2026-01-04", "expected": "match"},
+                {"id": "positive-c", "family": "mixed", "date": "2026-01-04", "expected": "match"},
+                {"id": "negative-a", "family": "mixed", "date": "2026-01-04", "expected": "silent"},
+            ]
+        }
+        plan = prepare(samples, repetitions=2)
+        result = report(plan["suite"], [], plan=plan, samples=samples)
+        self.assertEqual(result["unique_holdouts"], {"match": 3, "silent": 1})
+        self.assertEqual(result["independent_holdout_families"], {"match": 1, "silent": 0})
+
     def test_report_preserves_release_cohort_binding_and_rejects_control_contamination(self):
         samples = self.samples | {
             "arms": ["baseline", "skill", "once"], "once_version": "0.23.8",

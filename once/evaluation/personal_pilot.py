@@ -144,7 +144,12 @@ def _workflow_readiness(workflow, learning):
     holdout = workflow["unique_holdouts"]
     if not all(nonnegative(holdout[kind], count=True) for kind in ("match", "silent")):
         raise ValueError("invalid_workflow_report")
-    large_enough = holdout["match"] >= 30 and holdout["silent"] >= 30
+    independent = workflow.get("independent_holdout_families", {"match": 0, "silent": 0})
+    if (type(independent) is not dict or set(independent) != {"match", "silent"}
+            or not all(nonnegative(count, count=True) and count <= holdout[kind]
+                       for kind, count in independent.items())):
+        raise ValueError("invalid_workflow_report")
+    large_enough = all(count >= 30 for count in independent.values())
     coverage = workflow["holdout_coverage"]
     coverage_known = (coverage["labeled"] == sum(holdout.values())
                       and set(coverage["scenarios"]) == set(HOLDOUT_SCENARIOS)
@@ -195,7 +200,8 @@ def _workflow_readiness(workflow, learning):
                         "pass_rates": pass_rates, "human_reduction": human_reduction, "skill_net_minutes_per_task": skill_net,
                         "max_wall_time_increase": wall_increase, "cost_regression": cost_regression},
         }
-    return {"unique_holdouts": holdout, "holdout_coverage": coverage, "coverage_known": coverage_known,
+    return {"unique_holdouts": holdout, "independent_holdout_families": independent,
+            "holdout_coverage": coverage, "coverage_known": coverage_known,
             "missing_control_evidence": missing_controls, "hosts": hosts}
 
 

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import select
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,11 @@ from once.store.queue import EventQueue
 
 
 PLUGIN_ID = "once@once-probe"
+
+
+def linux_container_isolated():
+    return (sys.platform == "linux" and Path("/.dockerenv").is_file()
+            and {name for _, name in socket.if_nameindex()} == {"lo"})
 
 
 class MockResponses(BaseHTTPRequestHandler):
@@ -65,7 +71,12 @@ class MockResponses(BaseHTTPRequestHandler):
 
 
 class IsolatedProbe:
-    def __init__(self, root: Path, codex: str, port: int):
+    def __init__(self, root: Path, codex: str, port: int, *, use_container_isolation=False):
+        if use_container_isolation and not linux_container_isolated():
+            raise RuntimeError("Use a disposable Linux Docker container with --network none")
+        # Nested user namespaces may be disabled by Docker. This fixture runs
+        # only its fixed synthetic command inside the network-isolated container.
+        self.sandbox_mode = "danger-full-access" if use_container_isolation else "read-only"
         self.root = root
         self.codex = codex
         self.home = root / "home"
@@ -80,7 +91,7 @@ class IsolatedProbe:
         (self.codex_home / "config.toml").write_text(f'''model = "once-fixture-model"
 model_provider = "once_mock"
 approval_policy = "never"
-sandbox_mode = "read-only"
+sandbox_mode = "{self.sandbox_mode}"
 web_search = "disabled"
 cli_auth_credentials_store = "file"
 [analytics]
@@ -163,7 +174,7 @@ stream_max_retries = 0
         model.turn_requests = 0
         args = ["exec", "--json", "--skip-git-repo-check"]
         if resume is None:
-            args.extend(("--no-subagents", "-s", "read-only"))
+            args.extend(("--no-subagents", "-s", self.sandbox_mode))
         if approved:
             # 仅用于用户已审查的、一次性隔离测试；没有持久化 Hook 信任。
             args.append("--dangerously-bypass-hook-trust")

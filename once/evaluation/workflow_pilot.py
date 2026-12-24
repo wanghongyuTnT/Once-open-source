@@ -290,6 +290,11 @@ def report(suite, receipts, *, plan=None, samples=None, costs=None):
         hosts[host] = comparison
     unique_holdouts = {kind: sum(expected == kind and attempt == 1 for (_, attempt), expected in cases.items())
                        for kind in ("match", "silent")}
+    holdouts = samples["holdout"] if assignments is not None else []
+    families = {kind: {row["family"] for row in holdouts if row["expected"] == kind}
+                for kind in unique_holdouts}
+    mixed = families["match"] & families["silent"]
+    independent = {kind: len(group - mixed) for kind, group in families.items()}
     labeled = [row for row in samples["holdout"] if HOLDOUT_LABELS <= row.keys()] if assignments is not None else []
     coverage = {"labeled": len(labeled), "scenarios": sorted({row["scenario"] for row in labeled}),
                 "languages": sorted({row["language"] for row in labeled}),
@@ -311,6 +316,7 @@ def report(suite, receipts, *, plan=None, samples=None, costs=None):
             "control_evidence": {"checked": checked, "missing": planned - checked,
                                  "by_host": {host: {arm: control_checked[host, arm] for arm in arms} for host in HOSTS}},
             "unique_holdouts": unique_holdouts,
+            "independent_holdout_families": independent,
             "holdout_coverage": coverage,
             "plan_digest": digest(plan) if assignments is not None else None,
             "missing_run_ids": ([row["run_id"] for row in plan["runs"]

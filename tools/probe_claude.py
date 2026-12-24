@@ -22,6 +22,7 @@ from once.store import EventStore
 from once.store.evidence import utc_time
 from once.store.queue import EventQueue
 from tools.demo_m3 import M3Demo
+from tools.probe_codex import linux_container_isolated
 
 
 class MessagesFixture(BaseHTTPRequestHandler):
@@ -105,30 +106,44 @@ class ClaudeProbe:
     def __init__(self, root, model):
         self.root, self.model = root, model
         self.claude = shutil.which("claude")
-        self.sandbox = shutil.which("sandbox-exec")
-        if not self.claude or not self.sandbox:
-            raise RuntimeError("Claude Code or macOS sandbox-exec unavailable")
+        if not self.claude:
+            raise RuntimeError("Claude Code unavailable")
+        self.prefix = []
+        if sys.platform == "darwin":
+            self.prefix = self._macos_isolation(model.server_port)
+        elif not linux_container_isolated():
+            raise RuntimeError("Use macOS or a disposable Linux Docker container with --network none")
         self.workspace, self.outside, self.home, self.config = (root / name for name in ("workspace", "outside", "home", "config"))
         for path in (self.workspace, self.outside, self.home, self.config):
             path.mkdir()
         self.data = root / "data"
         self.plugin = build_plugin(root / "plugin")
-        actual_home = Path.home().resolve()
-        # 限制实际 CLI 到本地模型端口，并禁止访问当前用户的 Claude 配置与钥匙串。
-        restricted = [actual_home / ".claude", actual_home / ".claude.json", actual_home / "Library" / "Keychains"]
-        self.profile = ("(version 1) (allow default) (deny network*) "
-                        f'(allow network-outbound (remote ip "localhost:{model.server_port}")) '
-                        "(deny mach-lookup (global-name \"com.apple.securityd\") (global-name \"com.apple.SecurityServer\")) "
-                        + "(deny file-write* (subpath " + json.dumps(str(actual_home)) + ")) "
-                        + "(deny file-read* " + " ".join("(subpath " + json.dumps(str(path)) + ")" for path in restricted) + ")")
         self.env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "CLAUDE_CONFIG_DIR": str(self.config),
                     "TMPDIR": str(root), "LANG": "en_US.UTF-8", "TERM": "dumb", "ONCE_DATA_DIR": str(self.data),
                     "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{model.server_port}",
                     "ANTHROPIC_AUTH_TOKEN": "once-loopback-fixture", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
                     "DISABLE_TELEMETRY": "1", "DISABLE_ERROR_REPORTING": "1", "DISABLE_AUTOUPDATER": "1"}
 
+    @staticmethod
+    def _macos_isolation(port):
+        sandbox = shutil.which("sandbox-exec")
+        if sandbox is None:
+            raise RuntimeError("macOS sandbox-exec unavailable")
+        actual_home = Path.home().resolve()
+        # 限制实际 CLI 到本地模型端口，并禁止访问当前用户的 Claude 配置与钥匙串。
+        restricted = [actual_home / ".claude", actual_home / ".claude.json", actual_home / "Library" / "Keychains"]
+        blocked_reads = " ".join("(subpath " + json.dumps(str(path)) + ")" for path in restricted)
+        profile = (
+            "(version 1) (allow default) (deny network*) "
+            f'(allow network-outbound (remote ip "localhost:{port}")) '
+            '(deny mach-lookup (global-name "com.apple.securityd") (global-name "com.apple.SecurityServer")) '
+            f"(deny file-write* (subpath {json.dumps(str(actual_home))})) "
+            f"(deny file-read* {blocked_reads})"
+        )
+        return [sandbox, "-p", profile]
+
     def run(self, arguments, cwd):
-        result = subprocess.run([self.sandbox, "-p", self.profile, self.claude, *arguments], cwd=cwd, env=self.env,
+        result = subprocess.run([*self.prefix, self.claude, *arguments], cwd=cwd, env=self.env,
                                 stdin=subprocess.DEVNULL, text=True, capture_output=True, timeout=30)
         if result.returncode:
             # 仅输出固定合成测试的错误类别，无会话正文。

@@ -235,6 +235,8 @@ A tool event and its local observation commit together. If observation fails, On
 
 ### Review personal pilot evidence
 
+If you are joining a pilot, confirm the fixed version and a project you are allowed to use with the organizer. Follow the [installation guide](installation.md), start a new host session and enable Once in that project. After your first completed task, record the host and Once versions, OS, installation result, and time spent actively setting up. Use the agent as usual for subsequent tasks and report redacted task IDs and independent checks to the organizer. Use the preview feedback form for product issues and keep pilot records local.
+
 Use the [personal observations template](../examples/pilot/personal-observations-template.json) and record de-identified installation, task and observation dates. `observed_through` is the last day actually observed for that participant. A continued user needs a validated task from the second week. Record natural learning and independent checks in `learning`.
 
 Holdout records can include `scenario` (`feature`, `build`, or `bugfix`), `language` (`zh` or `en`), and `near_miss` (only for an expected silent case). Workflow observations can include `once_events` and `skill_invoked` to audit control isolation. The baseline and ordinary Skill arms require zero Once events. The completed ordinary Skill arm needs observed Skill invocation to count as checked. Older receipts remain readable.
@@ -247,9 +249,9 @@ python3 -m once personal-pilot-report --observations personal-observations.json 
 
 Use a path that has yet to be created for an empty receipt ledger. The first `workflow-pilot-record` creates the private directory and binds it to the plan.
 
-The optional release evidence file adds privacy checks and reliability measurements per supported host and platform. Use `null` for observations still pending and a de-identified reference for executed checks. Use `native` for timings from Hooks actually launched by the host and `synthetic` for direct invocations of generated scripts. Run `python3 -B tools/probe_native_reliability.py` for the macOS native probe with local model fixtures. [Release evidence template](../examples/pilot/release-evidence-template.json)
+The optional release evidence file adds privacy checks and reliability measurements per supported host and platform. Use `null` for observations still pending and a de-identified reference for executed checks. Use `native` for timings from Hooks actually launched by the host and `synthetic` for direct invocations of generated scripts. Run `python3 -B tools/probe_native_reliability.py` for the native probe with local model fixtures. On Linux, run in a disposable Docker container with `--network none`, no host credentials or personal mounts, and both CLIs preinstalled. [Release evidence template](../examples/pilot/release-evidence-template.json)
 
-All inputs must use the same authorization reference and Once version. The summary keeps missing or synthetic measurements explicit. It reports `review_required` when every measured target is met. The organizer reviews the underlying evidence and release criteria.
+All inputs must use the same authorization reference and Once version. Near-duplicate holdout tasks use the same `family`. The report counts each family once toward the required independent sample count when all its cases have the same expected outcome. For older reports, regenerate the summary from the original plan and receipts. The report keeps missing or synthetic measurements explicit and returns `review_required` when every measured target is met.
 
 ### Resume after a transient capture error
 

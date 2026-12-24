@@ -1,4 +1,4 @@
-"""Measure Hooks launched by both macOS CLIs with local model fixtures."""
+"""Measure Hooks launched by native CLIs with local model fixtures."""
 
 import argparse
 from collections import Counter
@@ -19,7 +19,7 @@ from once.adapters.lifecycle import NativePlugin
 from once.adapters.packaging import PLUGIN_VERSION
 from once.store import EventStore
 from tools.probe_claude import ClaudeProbe, MessagesFixture
-from tools.probe_codex import IsolatedProbe, MockResponses
+from tools.probe_codex import IsolatedProbe, MockResponses, linux_container_isolated
 from tools.probe_daily import server
 
 
@@ -128,7 +128,8 @@ def run(root, repetitions):
         with server(handler) as model:
             if host == "codex":
                 model.total = 0
-                cli = IsolatedProbe(host_root, shutil.which("codex"), model.server_port)
+                cli = IsolatedProbe(host_root, shutil.which("codex"), model.server_port,
+                                    use_container_isolation=sys.platform == "linux")
                 manager = NativePlugin(host, NAME, cli.run)
 
                 def turn(session=None):
@@ -153,7 +154,7 @@ def run(root, repetitions):
                 results[host] = {"host_version": version} | probe(store, turn, log, repetitions)
             finally:
                 assert manager.uninstall()["state"] == "uninstalled"
-    return {"once_version": PLUGIN_VERSION, "platform": "macos", "model": "local_fixture",
+    return {"once_version": PLUGIN_VERSION, "platform": "macos" if sys.platform == "darwin" else "linux", "model": "local_fixture",
             "measurement": "native_host_invokes_instrumented_hook", "hosts": results}
 
 
@@ -161,7 +162,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--turns", type=int, default=34, choices=range(1, 101), metavar="1–100")
     args = parser.parse_args()
-    if sys.platform != "darwin" or not all(shutil.which(host) for host in ("codex", "claude", "sandbox-exec")):
-        parser.error("macOS with Codex CLI and Claude Code is required")
+    if not all(shutil.which(host) for host in ("codex", "claude")):
+        parser.error("Codex CLI and Claude Code are required")
+    if sys.platform != "darwin" and not linux_container_isolated():
+        parser.error("Use macOS or a disposable Linux Docker container with --network none")
     with tempfile.TemporaryDirectory(prefix="once-native-reliability-") as tmp:
         print(json.dumps(run(Path(tmp).resolve(), args.turns), indent=2))

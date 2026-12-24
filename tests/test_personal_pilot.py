@@ -145,6 +145,11 @@ class PersonalPilotTest(unittest.TestCase):
                             release_evidence=evidence)["release"]
         self.assertEqual(release["state"], "review_required")
         self.assertEqual(set(release["gates"].values()), {"meets_measured_targets"})
+        insufficient = report(plan["suite"], receipts, plan=plan, samples=samples, costs=costs)
+        insufficient["independent_holdout_families"]["match"] = 29
+        early = summarize(sample, workflow=insufficient, release_evidence=evidence)["release"]
+        self.assertEqual(early["state"], "blocked")
+        self.assertEqual(early["gates"]["G2"], "pending")
         next(row for row in sample["learning"] if row["host"] == "codex")["learned"] = False
         self.assertEqual(readiness(receipts)["hosts"]["codex"]["recall"]["state"], "below_measured_targets")
         for receipt in receipts:

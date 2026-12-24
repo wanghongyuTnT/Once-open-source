@@ -18,14 +18,14 @@ Once 是面向日常编码 Agent 的本地插件。它观察已授权项目中�
 - 宿主辅助归纳多步骤流程、项目内召回和明确纠正。
 - 本地任务调度、构建诊断和 Bug 复现辅助。
 
-当前 0.23.10 是公开预览版。受控写入示例覆盖项目根目录 `flags.json` 中的单键布尔开关新增。检查经验通过固定命令目录支持中英文召回。修复、实现、重构及代码变更类任务可以由宿主结合本轮成功检查归纳为多步骤建议。子模块检查保留实际工作目录及配置上下文，支持本地备份、暂停恢复、升级时的数据迁移，以及容量满额时显式移除单条经验。
+当前 0.23.11 是公开预览版。受控写入示例覆盖项目根目录 `flags.json` 中的单键布尔开关新增。检查经验通过固定命令目录支持中英文召回。修复、实现、重构及代码变更类任务可以由宿主结合本轮成功检查归纳为多步骤建议。子模块检查保留实际工作目录及配置上下文，支持本地备份、暂停恢复、升级时的数据迁移，以及容量满额时显式移除单条经验。
 
 ## 快速开始
 
 需要 Python 3.11+ 及兼容的本地 Codex 或 Claude Code CLI。核心使用 Python 标准库。
 
 ```bash
-installer=$(mktemp) && curl -fsSLo "$installer" https://raw.githubusercontent.com/wanghongyuTnT/Once-open-source/v0.23.10/install.sh && sh "$installer" --host codex
+installer=$(mktemp) && curl -fsSLo "$installer" https://raw.githubusercontent.com/wanghongyuTnT/Once-open-source/v0.23.11/install.sh && sh "$installer" --host codex
 # Claude Code 用户将 codex 换为 claude-code。
 ```
 
@@ -38,6 +38,8 @@ installer=$(mktemp) && curl -fsSLo "$installer" https://raw.githubusercontent.co
 > 为这个项目启用 Once，允许本地结构化证据学习。
 
 此后照常提出开发需求。符合条件的任务进入观察、校验及候选生成流程。用户批准启用能力后，相关请求可以获得匹配提示与 Skill 入口。受控文件写入遵循宿主权限与 Once 的独立确认。
+
+参加试点时，按[试点使用说明](docs/usage.md#review-personal-pilot-evidence)完成首次安装并记录日常任务。
 
 ## 日常检查经验
 

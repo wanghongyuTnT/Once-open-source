@@ -9,7 +9,7 @@ import unicodedata
 
 from once.domain.events import valid_reference
 from once.procedures.commands import BY_CODE
-from once.procedures.matching import compound_topic_match, explicit_paths, normalize, path_rank, topic_rank
+from once.procedures.matching import compound_topic_match, explicit_paths, path_rank, topic_rank, topic_text
 from once.procedures import reuse
 from once.procedures.service import _fingerprint, tool_workdir
 from once.store.database import StoreUnavailable
@@ -336,8 +336,7 @@ class WorkflowService:
                             int(payload["hook_event_name"] == "PostToolUseFailure")))
         if inserted.rowcount and tool == "shell":
             reuse.observe_check(connection, policy, key, watch, event["event_id"], _view)
-            if event["host"] == "codex":
-                return self._learning_reminder(connection, policy, watch, event["event_id"])
+            return self._learning_reminder(connection, policy, watch, event["event_id"])
         return None
 
     def _learning_reminder(self, connection, policy, watch, event_id):
@@ -358,19 +357,22 @@ class WorkflowService:
         self.queue.drain_project_in_transaction(connection, project)
         if self.queue._pending_count(connection, project) or not self._complete_source(connection, policy, watch):
             return None
-        edited = False
+        edited = None
         for row in _event_rows(connection, watch):
             if row["tool_kind"] == "patch" and not row["failed"]:
-                edited = True
-            if edited and row["outcome"] in SUCCESS:
+                edited = row["event_id"]
+            if edited is not None and row["outcome"] in SUCCESS:
                 if row["event_id"] != event_id:
                     return None
-                return (
-                    "Once recorded a completed edit tool call and a successful project check in this turn. "
-                    "When the requested work is complete, use the once:once-workflows Skill before the final reply "
-                    "if these steps are reusable. Read workflow-evidence and submit only verified steps with workflow-submit. "
-                    "Use this request ID: " + request + "."
-                )
+                packet = {
+                    "request_id": request,
+                    "steps": [{"action": "edit", "event_id": edited}, {"action": "verify", "event_id": event_id}],
+                }
+                message = ("Once recorded a completed edit and a successful project check. For reusable work, "
+                           "use once:once-workflows before replying. Submit with workflow-submit after checking "
+                           "the references and adding topics, file anchors and conditions. Use workflow-evidence "
+                           "only if you need more evidence. Data: ")
+                return message + json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
         return None
 
     def _open(self, connection, policy, request_id, now):
@@ -612,10 +614,10 @@ class WorkflowService:
     def recall_in_transaction(self, connection, policy, key, query, now, *, semantic=False):
         identifier = query.strip() if isinstance(query, str) and len(query) <= 2048 else None
         exact = valid_reference(identifier)
-        intent, correction, normalized = classify(query)
+        intent, correction, _ = classify(query)
         if not exact and intent is None:
             return {"state": "no_match", "workflows": []}
-        normalized = normalize(normalized)
+        normalized = topic_text(query) if not exact else ""
         paths = explicit_paths(query, policy.scope) if not exact else set()
         if paths is None:
             return {"state": "no_match", "workflows": []}
@@ -634,7 +636,7 @@ class WorkflowService:
                 if not any(topic):
                     edit_files = {step["anchor"] for step in item["steps"] if step["action"] == "edit" and "anchor" in step}
                     if (not semantic or correction or not paths & edit_files
-                            or not compound_topic_match(item["topics"], query)):
+                            or not compound_topic_match(item["topics"], normalized)):
                         continue
                 rank = (path, *topic)
             else:

@@ -249,3 +249,11 @@ Both input reports must use the same authorization reference and Once version. T
 ### Resume after a transient capture error
 
 New anonymous loss counters track when the last loss occurred. Projects can learn again on a fresh, complete request after the error is resolved. Earlier incomplete observations stay blocked and legacy markers without a reliable boundary keep their conservative handling. Backup and restore preserve the loss boundary.
+
+### Learn directly from a successful check reminder
+
+Codex and Claude Code can receive a `PostToolUse` reminder with the current request ID and two opaque edit and successful-check references. Use the installed Skill to add actual topics, file anchors, resources, and preconditions and submit once with `workflow-submit`. If the turn changes after the reminder, refresh the evidence and run the documented check again. Once validates the proposal before staging and again at the end of the turn. The existing `workflow-evidence` command remains available when fuller context is needed.
+
+Filename tokens do not contribute topic matching. Use the task description to express the related concept and name the affected file when it helps establish scope.
+
+Preview feedback can include the host, version, operating system, a minimal synthetic reproduction and a redacted diagnostic summary. [Feedback form](../.github/ISSUE_TEMPLATE/once-preview.md)

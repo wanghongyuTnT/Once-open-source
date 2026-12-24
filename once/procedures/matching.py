@@ -24,6 +24,10 @@ def normalize(text):
     return _SEPARATORS.sub(" ", unicodedata.normalize("NFKC", text).casefold()).strip()
 
 
+def topic_text(query):
+    return normalize(_PATH.sub(" ", query))
+
+
 def _contains(topic, query):
     if topic.isascii():
         return re.search(r"(?<![a-z0-9])" + re.escape(topic) + r"(?![a-z0-9])", query) is not None
@@ -49,7 +53,6 @@ def topic_rank(topics, query, *, semantic):
 
 
 def compound_topic_match(topics, query):
-    query = normalize(_PATH.sub(" ", query))
     return any(_contains(word, query) for topic in topics if "-" in topic
                for word in normalize(topic).split() if len(word) >= 4)
 

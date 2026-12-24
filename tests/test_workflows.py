@@ -174,10 +174,47 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn(request["event_id"], verified["hook_context"])
         self.assertIn("workflow-evidence", verified["hook_context"])
         self.assertIn("workflow-submit", verified["hook_context"])
+        packet = json.loads(verified["hook_context"].split("Data: ", 1)[1])
+        self.assertEqual(packet["request_id"], request["event_id"])
+        self.assertEqual(packet["steps"][-1], {"action": "verify", "event_id": verified["event_id"]})
+        self.assertEqual(packet["steps"][-2]["action"], "edit")
+        self.assertNotIn("argv", str(packet))
+        self.assertLessEqual(len(verified["hook_context"].encode("utf-8")), 1024)
         self.assertNotIn("hook_context", self.hook("PostToolUse", command=command, response=success, tool_id="check"))
         self.assertNotIn("hook_context", self.hook("PostToolUse", command=command, response=success))
         self.assertEqual(self.service.list(workspace=self.work)["workflows"], [])
         self.hook("Stop")
+
+    def test_learning_packet_uses_latest_patch_and_is_available_in_claude(self):
+        opts = {"host": "claude-code", "session": "latest-edit"}
+        self.hook("UserPromptSubmit", prompt="Fix validation", **opts)
+        self.hook("PostToolUse", tool="Edit", **opts)
+        edited = self.hook("PostToolUse", tool="Edit", **opts)
+        verified = self.hook("PostToolUse", command="python3 -m unittest discover -s tests -q",
+                             response={"stdout": "", "stderr": "", "interrupted": False, "isImage": False}, **opts)
+        packet = json.loads(verified["hook_context"].split("Data: ", 1)[1])
+        self.assertIn({"action": "edit", "event_id": edited["event_id"]}, packet["steps"])
+        proposal = {"topics": ["validation"], "preconditions": ["existing_tests"],
+                    "steps": [packet["steps"][0] | {"resource": "source", "anchor": "source.py"},
+                              packet["steps"][1] | {"resource": "tests"}]}
+        self.assertEqual(self.submit(packet["request_id"], proposal)["state"], "staged")
+        self.hook("Stop", **opts)
+        self.assertEqual(self.service.list(workspace=self.work)["workflows"][0]["source_host"], "claude-code")
+
+    def test_learning_packet_does_not_publish_when_more_edits_follow_its_check(self):
+        opts = {"session": "after-learning-packet"}
+        self.hook("UserPromptSubmit", prompt="Fix validation", **opts)
+        self.hook("PostToolUse", tool="apply_patch", **opts)
+        verified = self.hook("PostToolUse", command="python3 -m unittest discover -s tests -q",
+                             response="Ran 2 tests in 0.001s\nOK", **opts)
+        packet = json.loads(verified["hook_context"].split("Data: ", 1)[1])
+        proposal = {"topics": ["validation"], "preconditions": ["existing_tests"],
+                    "steps": [packet["steps"][0] | {"resource": "source", "anchor": "source.py"},
+                              packet["steps"][1] | {"resource": "tests"}]}
+        self.assertEqual(self.submit(packet["request_id"], proposal)["state"], "staged")
+        self.hook("PostToolUse", tool="apply_patch", **opts)
+        self.hook("Stop", **opts)
+        self.assertEqual(self.service.list(workspace=self.work)["workflows"], [])
 
     def test_codex_learning_reminder_requires_complete_turn_and_skips_confirmed_reuse(self):
         self.learn_topics("training", ["validation"])
@@ -621,6 +658,22 @@ class WorkflowTest(unittest.TestCase):
         packet = self.hook("UserPromptSubmit", prompt=query, session="build-holdout")
         plan = self.service.reuse(workspace=self.work, request_id=packet["event_id"], action="plan")
         self.assertEqual(plan["workflow"]["workflow_id"], result["workflows"][0]["workflow_id"])
+
+    def test_file_name_alone_does_not_count_as_a_workflow_topic(self):
+        request, proposal, opts = self.observe(session="filename-training", prompt="Fix source parsing")
+        proposal["topics"] = ["parsing"]
+        anchor = self.work / "parsing.py"
+        anchor.write_text("value = 1\n")
+        for step in proposal["steps"][:2]:
+            step["anchor"] = anchor.name
+        self.assertEqual(self.submit(request, proposal)["state"], "staged")
+        self.hook("Stop", **opts)
+        match = self.service.recall(workspace=self.work, query="Fix parsing in parsing.py", semantic=True)
+        self.assertEqual(match["state"], "matched")
+        for prompt in ("Fix padding in parsing.py", "Fix padding in ./parsing.py",
+                       f"Fix padding in {anchor}"):
+            result = self.service.recall(workspace=self.work, query=prompt, semantic=True)
+            self.assertEqual(result["state"], "no_match", prompt)
 
     def test_capacity_is_reported_before_staging_and_explicit_removal_frees_slot(self):
         with patch("once.procedures.workflows.MAX_WORKFLOWS", 2):

@@ -182,10 +182,14 @@ class EventStoreTest(unittest.TestCase):
     def test_concurrent_duplicate_consumers(self):
         policy = self.authorize()
         event = self.event(self.store.capture_context("demo", self.workspace))
+        # Exercise serialization here. The explicit short-timeout case is below.
+        consumer = EventStore(self.data, timeout=2, create=False)
         with ThreadPoolExecutor(max_workers=4) as executor:
-            results = list(executor.map(lambda _: self.record(event, policy), range(8)))
-        self.assertEqual([result["state"] for result in results].count("recorded"), 1)
-        self.assertEqual([result["state"] for result in results].count("duplicate"), 7)
+            results = list(executor.map(
+                lambda _: consumer.record_event(event, project_id="demo", consent_version=policy.consent_version),
+                range(8)))
+        self.assertCountEqual([result.get("state", result.get("error")) for result in results],
+                              ["recorded"] + ["duplicate"] * 7)
 
     def test_lock_timeout_and_read_only_open(self):
         with self.assertRaises(StoreUnavailable):

@@ -136,11 +136,12 @@ class ClaudeProbe:
             raise RuntimeError(f"Claude isolated CLI failed ({result.returncode}): {diagnostic[:200]}")
         return result.stdout
 
-    def turn(self, *, enabled=True, directory=None, session=None, resume=False, command="printf once-claude-probe", marker=None):
+    def turn(self, *, enabled=True, directory=None, session=None, resume=False, command="printf once-claude-probe",
+             marker=None, setting_sources="project"):
         model = self.model
         model.command, model.sent, model.result_seen, model.skill_seen = command, False, False, False
         model.marker, model.marker_seen = marker, False
-        args = ["-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "project",
+        args = ["-p", "--output-format", "stream-json", "--verbose", "--setting-sources", setting_sources,
                 "--strict-mcp-config", "--model", "claude-sonnet-4-6", "--permission-mode", "dontAsk",
                 "--tools", "Bash", "--allowedTools", "Bash(printf *)", "Bash(false)", "Bash(python3 *)"]
         if enabled:

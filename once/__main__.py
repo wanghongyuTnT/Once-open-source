@@ -233,6 +233,7 @@ def _parser() -> argparse.ArgumentParser:
     personal_report = commands.add_parser("personal-pilot-report", help="Summarize local installation and adoption observations")
     personal_report.add_argument("--observations", required=True)
     personal_report.add_argument("--workflow-report", help="A version-bound A/B/C workflow report for the same pilot")
+    personal_report.add_argument("--release-evidence", help="Version-bound privacy and native host validation observations")
     for name in ("pilot-prepare", "pilot-record", "pilot-report"):
         pilot = commands.add_parser(name)
         pilot.add_argument("--suite", required=True)
@@ -312,12 +313,13 @@ def _run_schedule(store, args):
 def _run(args) -> dict | list:
     if args.command == "personal-pilot-report":
         observations = load_json(args.observations)
-        if args.workflow_report:
-            workflow = load_json(args.workflow_report)
-            if type(workflow) is not dict:
-                raise ValueError("invalid_workflow_report")
-            return summarize_personal_pilot(observations, workflow=workflow)
-        return summarize_personal_pilot(observations)
+        workflow = load_json(args.workflow_report) if args.workflow_report else None
+        evidence = load_json(args.release_evidence) if args.release_evidence else None
+        if args.workflow_report and type(workflow) is not dict:
+            raise ValueError("invalid_workflow_report")
+        if args.release_evidence and type(evidence) is not dict:
+            raise ValueError("invalid_release_evidence")
+        return summarize_personal_pilot(observations, workflow=workflow, release_evidence=evidence)
     if args.command == "workflow-pilot-record":
         ledger = WorkflowReceipts(load_json(args.plan), load_json(args.samples), args.receipt_dir)
         return ledger.record(args.run_id, _read_json("invalid_observation"))

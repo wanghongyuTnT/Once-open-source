@@ -8,6 +8,7 @@ import re
 from once.domain.canonical import digest
 from once.domain.events import HOSTS, valid_identifier, valid_reference
 from once.evaluation.metrics import nonnegative
+from once.evaluation.release_evidence import release_readiness
 from once.evaluation.workflow_pilot import HOLDOUT_LANGUAGES, HOLDOUT_SCENARIOS
 
 
@@ -49,7 +50,7 @@ def _state(source, complete, met):
     return "meets_measured_targets" if met else "below_measured_targets"
 
 
-def summarize(document, *, workflow=None):
+def summarize(document, *, workflow=None, release_evidence=None):
     fields = {"schema_version", "source", "once_version", "as_of", "authorization_ref", "supported",
               "participants", "installs", "tasks", "open_release_blockers"}
     if (type(document) is not dict or not fields <= set(document) <= fields | {"learning"}
@@ -95,6 +96,8 @@ def summarize(document, *, workflow=None):
               "onboarding": onboarding, "adoption": adoption, "learning": learning}
     if workflow is not None:
         result["workflow"] = _bound_workflow_readiness(document, workflow, learning)
+    if release_evidence is not None:
+        result["release"] = release_readiness(document, release_evidence, supported, result)
     return result
 
 

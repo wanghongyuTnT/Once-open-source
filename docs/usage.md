@@ -241,10 +241,15 @@ Holdout records can include `scenario` (`feature`, `build`, or `bugfix`), `langu
 
 ```bash
 python3 -m once workflow-pilot-report --plan plan.json --samples samples.json --receipt-dir receipts --costs workflow-costs.json > workflow-report.json
-python3 -m once personal-pilot-report --observations personal-observations.json --workflow-report workflow-report.json
+python3 -m once personal-pilot-report --observations personal-observations.json \
+  --workflow-report workflow-report.json --release-evidence release-evidence.json
 ```
 
-Both input reports must use the same authorization reference and Once version. The summary keeps missing or synthetic measurements explicit. The organizer reviews the supporting observations and release criteria.
+Use a path that has yet to be created for an empty receipt ledger. The first `workflow-pilot-record` creates the private directory and binds it to the plan.
+
+The optional release evidence file adds privacy checks and reliability measurements per supported host and platform. Use `null` for observations still pending and a de-identified reference for executed checks. Use `native` for timings from Hooks actually launched by the host and `synthetic` for direct invocations of generated scripts. Run `python3 -B tools/probe_native_reliability.py` for the macOS native probe with local model fixtures. [Release evidence template](../examples/pilot/release-evidence-template.json)
+
+All inputs must use the same authorization reference and Once version. The summary keeps missing or synthetic measurements explicit. It reports `review_required` when every measured target is met. The organizer reviews the underlying evidence and release criteria.
 
 ### Resume after a transient capture error
 

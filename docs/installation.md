@@ -9,10 +9,10 @@ Python 3.11 or newer, a supported local Codex or Claude Code CLI, and an actual 
 | Layer | Versions and platforms | Validation |
 |---|---|---|
 | Once core and bundled launchers | Python 3.11 and 3.14 on Ubuntu and macOS | CI runs the offline suite and generated launcher checks |
-| Native Codex CLI | 0.179.0 on macOS | Isolated installation, upgrade, learning and reuse |
-| Native Claude Code CLI | 2.1.226 on macOS | Isolated installation, upgrade, learning and reuse |
+| Native Codex CLI | 0.180.0 on macOS | Isolated installation, upgrade, learning and reuse |
+| Native Claude Code CLI | 2.1.226 on macOS | Isolated installation, upgrade, learning and reuse with a local model fixture |
 
-Native Linux and desktop clients are unverified. Tests of native hosts use disposable profiles, synthetic workspaces and local fixture model replies. Other host versions may differ in their plugin commands or hook handling.
+Native Linux and desktop clients are unverified. Native tests use disposable profiles and synthetic workspaces. Codex was also checked with a signed-in model on a synthetic build task and a follow-up task. Other host versions may differ in their plugin commands or hook handling.
 
 ## Install
 
@@ -34,7 +34,7 @@ Restart the host. In Codex, review the bundled hooks through the host’s native
 From the repository:
 
 ```bash
-python3 -m once build-daily-bundle ./dist/once-daily-0.23.9 \
+python3 -m once build-daily-bundle ./dist/once-daily-0.23.10 \
   --shared-data-dir "$HOME/.local/share/once/data"
 ```
 
@@ -49,7 +49,7 @@ mkdir -p -m 700 "$HOME/.local/share/once/data"
 ### Codex
 
 ```bash
-codex plugin marketplace add "$(pwd)/dist/once-daily-0.23.9/codex"
+codex plugin marketplace add "$(pwd)/dist/once-daily-0.23.10/codex"
 codex plugin add once@once-local
 ```
 
@@ -58,7 +58,7 @@ Review the bundled hooks through the host's hook review flow and start a new ses
 ### Claude Code
 
 ```bash
-claude plugin marketplace add "$(pwd)/dist/once-daily-0.23.9/claude"
+claude plugin marketplace add "$(pwd)/dist/once-daily-0.23.10/claude"
 claude plugin install once@once-local --scope user
 ```
 
@@ -79,7 +79,7 @@ Once can prepare and validate a capability candidate for a supported successful 
 
 ## Upgrade from earlier preview versions
 
-Get the [v0.23.9 source](https://github.com/wanghongyuTnT/Once-open-source/releases/tag/v0.23.9) or its version-pinned install script. Close both hosts before updating. Versions 0.11.0 through 0.18.0 use schema 14; version 0.23.9 uses schema 15. `doctor` reports whether migration is required.
+Get the [v0.23.10 source](https://github.com/wanghongyuTnT/Once-open-source/releases/tag/v0.23.10) or its version-pinned install script. Close both hosts before updating. Versions 0.11.0 through 0.18.0 use schema 14. Version 0.23.10 uses schema 15. `doctor` reports whether migration is required.
 
 For a schema 14 data directory, choose a **new private backup directory** and run:
 

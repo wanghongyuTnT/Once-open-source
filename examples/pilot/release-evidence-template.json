@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "once_version": "0.23.10",
+  "authorization_ref": null,
+  "privacy": {
+    "checks": {
+      "project_isolation": null,
+      "unauthorized_write": null,
+      "secret_retention": null,
+      "false_success": null,
+      "revoked_access": null,
+      "invalid_import": null
+    },
+    "checks_ref": null,
+    "incidents": null,
+    "observation_ref": null
+  },
+  "reliability": [
+    {
+      "host": "codex",
+      "platform": "macos",
+      "source": "synthetic",
+      "host_version": null,
+      "hook_calls": 0,
+      "p95_ms": null,
+      "host_blocks": null,
+      "checks": {
+        "fresh_install": null,
+        "upgrade": null,
+        "interrupted_update_recovery": null,
+        "uninstall": null,
+        "hook_timeout": null,
+        "storage_failure": null,
+        "session_recovery": null,
+        "concurrent_sessions": null,
+        "duplicate_event": null,
+        "backup_restore": null
+      },
+      "evidence_ref": "generated-probe-placeholder"
+    }
+  ]
+}

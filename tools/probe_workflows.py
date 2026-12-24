@@ -236,6 +236,7 @@ def claude_only(root, model):
         assert len(saved) == 1 and saved[0]["source_host"] == "claude-code"
         first = project_health(store, work)
         assert first["live_events_by_host"]["claude-code"] > 0 and "awaiting_first_hook" not in first["issues"]
+        assert manager.doctor(workspace=work)["capture"]["state"] == "observed"
         claude_turn(host, model, work, "Fix validation of labels by converting to uppercase.",
                     factory=lambda _: task(model, field="normalize_label", expression="value.upper()",
                                            value="ok", expected="OK", learn=False, use_memory=True))
@@ -248,6 +249,7 @@ def claude_only(root, model):
         child.mkdir()
         store.authorize_project("revoked", child)
         store.revoke_project("revoked")
+        assert manager.doctor(workspace=child)["capture"]["state"] == "project_inactive"
         before = len(store.list_events("demo"))
         claude_turn(host, model, child, "Fix validation of labels in this directory.")
         assert model.workflow_packet is None and len(store.list_events("demo")) == before

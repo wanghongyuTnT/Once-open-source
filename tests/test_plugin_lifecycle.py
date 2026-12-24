@@ -23,6 +23,8 @@ class PluginLifecycleTest(unittest.TestCase):
     def host(self, marketplaces, installed):
         def run(*args):
             self.commands.append(args)
+            if args == ("--version",):
+                return "codex-cli 0.180.0"
             if args == ("plugin", "marketplace", "list", "--json"):
                 return json.dumps({"marketplaces": marketplaces})
             if args == ("plugin", "list", "--json", "--marketplace", "once-local"):
@@ -114,6 +116,21 @@ class PluginLifecycleTest(unittest.TestCase):
         self.assertTrue(status["project"]["daily"])
         EventStore(self.data).disable_daily("demo", self.root)
         self.assertFalse(data_status(self.data, self.root)["project"]["daily"])
+
+    def test_doctor_guides_the_selected_host_through_capture_states(self):
+        source = self.bundle / "codex"
+        host = self.host([{"name": "once-local", "marketplaceSource": {
+            "sourceType": "local", "source": str(source)}}],
+            [{"pluginId": "once@once-local", "enabled": True}])
+        work = self.root / "project"
+        work.mkdir()
+        self.assertEqual(host.doctor(workspace=work)["capture"]["state"], "project_unregistered")
+        store = EventStore(self.data)
+        store.authorize_project("demo", work, mode="evidence", daily=True)
+        self.assertEqual(host.doctor(workspace=work)["capture"]["state"], "awaiting_first_hook")
+        self.assertEqual(host.doctor(self.root / "other", work)["capture"]["state"], "data_directory_mismatch")
+        store.pause_project("demo")
+        self.assertEqual(host.doctor(workspace=work)["capture"]["state"], "project_inactive")
 
     def test_doctor_detects_old_schema_and_explicit_migration_preserves_project(self):
         EventStore(self.data).authorize_project("demo", self.root, mode="evidence", daily=True)

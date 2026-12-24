@@ -41,6 +41,7 @@ def lifecycle_guidance(result):
         "newer_schema": "Use a Once version that supports the existing data schema.",
         "unavailable": "Check access to the Once data directory and run doctor.",
         "native_command_failed": "Run doctor, resolve the host plugin-manager error and retry.",
+        "installed_runtime_incomplete": "Run update for the same host to repair its installed Once files.",
         "lifecycle_unavailable": "Check host availability and access to the Once data directory, then retry.",
     }
     if result.get("error"):
@@ -210,6 +211,25 @@ class NativePlugin:
         if plugin and not self.codex and plugin.get("scope") != "user":
             raise ValueError("installation_scope_conflict")
 
+    def _installed_runtime(self, plugin, bound):
+        path = plugin.get("installPath") if not self.codex and plugin else None
+        if path is None:
+            return "unverified"
+        if type(path) is not str or not Path(path).is_absolute() or bound is None:
+            return "incomplete"
+        root = Path(path)
+        try:
+            runtime = _object(root / "once-runtime.json")
+            if runtime != {"schema_version": 1, "data_directory": str(bound)}:
+                return "incomplete"
+            for relative in ("hooks/hooks.json", "hooks/observe.py", "scripts/once", "scripts/once_cli.py"):
+                file = root / relative
+                if file.is_symlink() or not file.is_file():
+                    return "incomplete"
+            return "available" if os.access(root / "scripts/once", os.X_OK) else "incomplete"
+        except (OSError, ValueError):
+            return "incomplete"
+
     def _market_remove(self):
         scope = () if self.codex else ("--scope", "user")
         self.run("plugin", "marketplace", "remove", self.name, *scope)
@@ -266,6 +286,7 @@ class NativePlugin:
     def install(self, root, *, update=False, migration_backup=None):
         phase = "preflight"
         snapshot = None
+        repair = False
         try:
             source, data, version = self._bundle(Path(root).resolve(), current=True)
             market, plugin = self._inventory()
@@ -285,6 +306,11 @@ class NativePlugin:
             if status["state"] not in ("ready", "not_initialized") and not migrating:
                 raise ValueError(status["state"])
             same = old_source == source and plugin and plugin.get("version") == version and plugin.get("enabled") is True
+            if same and self._installed_runtime(plugin, data) == "incomplete":
+                if not update:
+                    raise ValueError("installed_runtime_incomplete")
+                repair = True
+                same = False
             if same and not migrating:
                 return {"state": "already_installed", "version": version}
             if migrating:
@@ -302,6 +328,8 @@ class NativePlugin:
                 self._market_add(source)
             if not same:
                 phase = "install_plugin"
+                if repair:
+                    self._plugin_remove()
                 if not self.codex and old_source == source and plugin and plugin.get("enabled") is False:
                     self.run("plugin", "enable", self.plugin, "--scope", "user")
                 self._plugin_add()
@@ -309,6 +337,8 @@ class NativePlugin:
             market, plugin = self._inventory()
             if self._market_source(market) != source or not plugin or plugin.get("version") != version or plugin.get("enabled") is not True:
                 raise ValueError("installation_unverified")
+            if self._installed_runtime(plugin, data) == "incomplete":
+                raise ValueError("installed_runtime_incomplete")
             result = {"state": "updated" if update else "installed", "version": version, "restart_required": True}
             if migrating:
                 phase = "migrate_data"
@@ -319,8 +349,10 @@ class NativePlugin:
             result = {"error": str(error), "phase": phase}
         except (OSError, StoreUnavailable, subprocess.TimeoutExpired):
             result = {"error": "lifecycle_unavailable", "phase": phase}
-        if phase != "preflight" and source != old_source:
+        if phase != "preflight" and (source != old_source or repair):
             result["rollback"] = self._restore_installation(source, old_source, plugin_before)
+            if repair and result["rollback"] == "restored" and self.doctor().get("installed_runtime") != "available":
+                result["rollback"] = "manual_recovery_required"
         if snapshot and snapshot.get("state") == "backed_up":
             result["migration_backup"] = snapshot["directory"]
         return result
@@ -364,6 +396,7 @@ class NativePlugin:
                 report["version_matches"] = plugin.get("version") == PLUGIN_VERSION
                 report["scope"] = plugin.get("scope", "user")
             source, bound = self._owned_source(market)
+            report["installed_runtime"] = self._installed_runtime(plugin, bound)
             if source is not None:
                 interpreter = _object(source.parent / "install.json").get("python")
                 if isinstance(interpreter, str):
@@ -378,7 +411,41 @@ class NativePlugin:
         except (OSError, subprocess.TimeoutExpired):
             report["host_issue"] = "lifecycle_unavailable"
         report["data"] = data_status(directory or override or bound or default_data_directory(), workspace)
+        if workspace is not None:
+            data_matches = bound is None or report["data"]["directory"] == str(bound)
+            report["capture"] = _capture_status(report, data_matches)
         return report
+
+
+def _capture_status(report, data_matches):
+    data = report["data"]
+    project = data.get("project", {})
+    health = project.get("health", {})
+    live = health.get("live_events_by_host", {}).get(report["host"], 0)
+    checks = (
+        ("host_unavailable", bool(report.get("host_issue")), "Resolve the host plugin-manager issue reported above."),
+        ("plugin_not_enabled", report.get("installation") != "enabled", "Install or enable Once in the selected host."),
+        ("installed_runtime_incomplete", report.get("installed_runtime") == "incomplete",
+         "Run update for this host to repair the installed Once files, then restart the host."),
+        ("bundle_python_unavailable", report.get("bundle_python_available") is False,
+         "Run update with an available Python installation, then restart the host."),
+        ("data_directory_mismatch", not data_matches or report.get("data_override_matches_bundle") is False,
+         "Use the data directory bound to the native plugin and remove any conflicting override."),
+        ("data_unavailable", data["state"] not in ("ready", "not_initialized"),
+         "Resolve the data-directory state reported above."),
+        ("project_unregistered", project.get("state") != "registered",
+         "In the project, ask the host to enable Once with local structured evidence learning."),
+        ("project_inactive", project.get("mode") == "off" or project.get("paused") is True
+         or health.get("collection") not in (None, "active"),
+         "Review the project collection mode and explicitly enable learning if desired."),
+        ("data_unavailable", bool(health.get("error")), "Check access to the authorized project's Once data."),
+        ("awaiting_first_hook", live == 0,
+         "Restart the host, review Hook permissions and run one ordinary task in the authorized project."),
+    )
+    for state, applies, action in checks:
+        if applies:
+            return {"state": state, "recorded_live_events": live, "next_step": action}
+    return {"state": "observed", "recorded_live_events": live}
 
 
 def default_data_directory():

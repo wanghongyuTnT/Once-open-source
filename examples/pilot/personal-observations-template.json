@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source": "synthetic",
-  "once_version": "0.23.12",
+  "once_version": "0.23.13",
   "as_of": "2026-01-01",
   "authorization_ref": null,
   "supported": [

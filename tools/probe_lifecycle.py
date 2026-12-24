@@ -96,6 +96,16 @@ def run(root, model, previous_source=None):
         initial = probe.doctor(workspace=workspace)
         assert initial["installation"] == "enabled" and initial["version_matches"], initial
         assert initial["data"]["project"]["daily"], initial
+        if not probe.codex:
+            _, installed = probe._inventory()
+            hook = Path(installed["installPath"]) / "hooks" / "observe.py"
+            hook.unlink()
+            broken = probe.doctor(workspace=workspace)
+            assert broken["capture"]["state"] == "installed_runtime_incomplete", broken
+            assert probe.install(bundle)["error"] == "installed_runtime_incomplete"
+            result = probe.install(bundle, update=True)
+            assert result["state"] == "updated" and hook.is_file(), result
+            assert probe.doctor(workspace=workspace)["capture"]["state"] == "awaiting_first_hook"
         assert probe.uninstall()["state"] == "uninstalled"
         assert probe.uninstall()["state"] == "already_uninstalled"
 

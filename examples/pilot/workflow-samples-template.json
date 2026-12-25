@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "arms": ["baseline", "skill", "once"],
-  "once_version": "0.23.13",
+  "once_version": "0.24.0",
   "authorization_ref": "replace-with-approved-reference",
   "training": [
     {"id": "learning-01", "family": "learning-family-01", "date": "2026-01-01"}

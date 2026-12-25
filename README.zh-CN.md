@@ -4,28 +4,24 @@
 
 [![CI](https://github.com/wanghongyuTnT/Once-open-source/actions/workflows/ci.yml/badge.svg)](https://github.com/wanghongyuTnT/Once-open-source/actions/workflows/ci.yml)
 
-**在 Codex 和 Claude Code 中学习、复用本地研发经验。**
+**在 Codex 或 Claude Code 里教一次工作流程，以后在普通对话里直接用。**
 
-Once 是面向日常编码 Agent 的本地插件。它观察已授权项目中的开发过程，从可验证的任务中提取经验，并在后续相关请求中向宿主提供工作流建议。
+1. **教流程。** “记住这套发布检查流程：构建包、跑测试、整理一份发布说明草稿。”
+2. **用流程。** “对当前分支跑一次发布检查。”
+3. **改规则。** “以后发布检查都要先跑 lint，再跑测试。”
 
-## 已支持的能力
+Once 将流程保存在项目中。明确的长期变更会写回流程，一次性要求只影响当前任务。原宿主通过平时使用的工具执行各步骤，继续遵守原有权限。
 
-- Codex 和 Claude Code 原生插件，共享指定的本地数据目录。
-- 项目级自愿授权、最小事件采集与结构化证据。
-- 能力版本管理、独立验证、显式启用和受控执行。
-- 普通对话中的跨宿主发现与复用。
-- 固定目录中的测试、Lint、类型检查和构建命令经验。
-- 宿主辅助归纳多步骤流程、项目内召回和明确纠正。
-- 本地任务调度、构建诊断和 Bug 复现辅助。
+### 轻量 Skill
 
-当前 0.23.13 是公开预览版。受控写入示例覆盖项目根目录 `flags.json` 中的单键布尔开关新增。检查经验通过固定命令目录支持中英文召回。修复、实现、重构及代码变更类任务可以由宿主结合本轮成功检查归纳为多步骤建议。子模块检查保留实际工作目录及配置上下文，支持本地备份、暂停恢复、升级时的数据迁移，以及容量满额时显式移除单条经验。
+把 [`once-workflow` 的 SKILL.md](once/skills/once-workflow/SKILL.md) 放到当前项目的 `.agents/skills/once-workflow/`（Codex）或 `.claude/skills/once-workflow/`（Claude Code），打开新会话，直接描述想保存的流程。轻量版只需要这一份文件。完整插件也内置该 Skill，并可额外启用日常经验提取。
 
 ## 快速开始
 
 需要 Python 3.11+ 及兼容的本地 Codex 或 Claude Code CLI。核心使用 Python 标准库。
 
 ```bash
-installer=$(mktemp) && curl -fsSLo "$installer" https://raw.githubusercontent.com/wanghongyuTnT/Once-open-source/v0.23.13/install.sh && sh "$installer" --host codex
+installer=$(mktemp) && curl -fsSLo "$installer" https://raw.githubusercontent.com/wanghongyuTnT/Once-open-source/v0.24.0/install.sh && sh "$installer" --host codex
 # Claude Code 用户将 codex 换为 claude-code。
 ```
 
@@ -33,7 +29,7 @@ installer=$(mktemp) && curl -fsSLo "$installer" https://raw.githubusercontent.co
 
 重启选定的宿主，并按 Codex 的流程审查 Hook。默认共享数据目录为 `$HOME/.local/share/once/data`。详见 [安装、升级和诊断](docs/installation.md)。
 
-在项目内通过普通对话明确启用。
+安装后可直接在项目内教流程。要额外启用日常经验提取时，再通过对话明确授权。
 
 > 为这个项目启用 Once，允许本地结构化证据学习。
 

@@ -71,7 +71,14 @@ class DailyInstallationTest(unittest.TestCase):
         result = self.call(self.claude, "project-status", ONCE_DATA_DIR=str(other))
         self.assertEqual(result["project_id"], "other")
         self.assertFalse(self.data.exists())
+
         with self.assertRaisesRegex(ValueError, "output_exists"):
             build_daily_bundle(self.bundle, self.data)
         with self.assertRaisesRegex(ValueError, "data_directory_overlap"):
             build_daily_bundle(self.root / "bad", self.root / "bad" / "data")
+
+    def test_taught_workflow_skill_matches_the_standalone_skill_in_both_hosts(self):
+        source = Path(__file__).resolve().parents[1] / "once" / "skills" / "once-workflow" / "SKILL.md"
+        for plugin in (self.codex, self.claude):
+            installed = plugin / "skills" / "once-workflow" / "SKILL.md"
+            self.assertEqual(installed.read_bytes(), source.read_bytes())

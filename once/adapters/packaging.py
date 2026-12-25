@@ -17,7 +17,8 @@ from once.adapters.workflow_skill import WORKFLOW_SKILL
 from once.console.server import STATIC_DIR, STATIC_FILES
 
 
-PLUGIN_VERSION = "0.23.13"
+PLUGIN_VERSION = "0.24.0"
+TAUGHT_SKILL = Path(__file__).resolve().parents[1] / "skills" / "once-workflow" / "SKILL.md"
 SKILLS = (("once-learn", LEARNING_SKILL), ("once-add-boolean-flag", REUSE_SKILL),
           ("once-diagnose-build", BUILD_SKILL), ("once-bug-review", BUG_SKILL),
           ("once-scheduled-tasks", SCHEDULE_SKILL), ("once-project", PROJECT_SKILL),
@@ -72,7 +73,13 @@ def build_native_plugin(destination, *, manifest_directory, manifest, hooks, hoo
             directory = root / "skills" / name
             directory.mkdir(parents=True)
             (directory / "SKILL.md").write_text(content, encoding="utf-8")
+        taught_skill = root / "skills" / TAUGHT_SKILL.parent.name / TAUGHT_SKILL.name
+        taught_skill.parent.mkdir(parents=True)
+        shutil.copy2(TAUGHT_SKILL, taught_skill)
         source = Path(__file__).resolve().parents[1]
+        bundled_skill_source = root / "once" / TAUGHT_SKILL.relative_to(source)
+        bundled_skill_source.parent.mkdir(parents=True)
+        shutil.copy2(TAUGHT_SKILL, bundled_skill_source)
         for file in source.rglob("*.py"):
             if file.is_symlink() or not file.is_file():
                 raise ValueError("invalid_source")
